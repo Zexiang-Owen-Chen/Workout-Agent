@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import database
+from resources import resolve_resource
 
 app = FastAPI()
 
@@ -72,3 +73,18 @@ def delete_user (user_id:int):
         )
 
     return {"Message": "User deleted successfully"}
+
+@app.get("/api/{resource}/{record_id}")
+def get_record(resource: str, record_id: int):
+    try:
+        table = resolve_resource(resource)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+    return {
+        "table": table,
+        "record_id": record_id
+    }
