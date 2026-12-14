@@ -70,3 +70,30 @@ def create_user(name, age, height, weight, baseline_body_condition, goal):
     conn.close()
 
     return user_id
+
+def get_user (user_id) :
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+    conn.close()
+    return dict(row) if row is not None else None
+
+def update_weight (user_id, weight):
+    conn = get_connection()
+    cursor = conn.execute("UPDATE users SET weight=? WHERE user_id=?",
+                          (weight, user_id))
+    affected_row = cursor.rowcount
+
+    conn.commit()
+    conn.close()
+
+    return affected_row
+
+def delete_user (user_id):
+    conn = get_connection()
+    affected_row = conn.execute("DELETE FROM users WHERE user_id=?",
+                                (user_id,)).rowcount
+
+    conn.commit()
+    conn.close()
+
+    return affected_row
