@@ -222,3 +222,6 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 workout.db*
+.env.*
+!.env.example
+workout_legacy.db*
