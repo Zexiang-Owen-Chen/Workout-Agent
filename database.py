@@ -1,185 +1,456 @@
 """
-Workout Agent - database layer (schema v2.0)
-
-Scope of this module: connection, schema, constraints, indexes, initialisation.
-CRUD / business-specific queries live elsewhere and are added later.
-
-Conventions
-- Primary keys are named `id`.
-- Timestamps are UTC ISO-8601 strings (e.g. 2026-12-15T09:30:00Z).
-- Dates (`date`, `date_of_birth`) are YYYY-MM-DD strings.
-- The user's `timezone` is only used to decide which calendar day an entry
-  belongs to; it never changes how timestamps are stored.
-- Units are in column names (height_cm, weight_kg).
+Workout Agent - database layer.
+Schema, migrations, constraints and connection management.
 """
 
 import os
 import sqlite3
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-# Override with WORKOUT_DB_PATH in deployment so the file sits on a persistent disk.
 DB_NAME = os.environ.get("WORKOUT_DB_PATH", "workout.db")
-
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _NOW_UTC = "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
 
 
 def get_connection():
-    conn = sqlite3.connect(DB_NAME)
+    conn = sqlite3.connect(DB_NAME, timeout=10)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")   # must be set per connection
-    conn.execute("PRAGMA journal_mode = WAL")  # readers don't block the writer
-    conn.execute("PRAGMA busy_timeout = 5000")  # wait up to 5s instead of 'database is locked'
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 10000")
     return conn
 
 
-SCHEMA = f"""
--- ---------------------------------------------------------------- MVP ----
+SESSION_COLUMNS = """
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    date TEXT,
+    started_at TEXT,
+    ended_at TEXT,
+    session_rpe REAL CHECK (session_rpe BETWEEN 1 AND 10),
+    notes TEXT,
+    CHECK (
+        started_at IS NULL
+        OR ended_at IS NULL
+        OR ended_at >= started_at
+    )
+"""
 
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS users (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    name            TEXT    NOT NULL,
-    date_of_birth   TEXT,
-    gender          TEXT,
-    height_cm       REAL    CHECK (height_cm > 0),
-    goal            TEXT,
-    phone           TEXT    UNIQUE,
-    handle          TEXT,
-    timezone        TEXT    NOT NULL DEFAULT 'Europe/London',
-    onboarding_step TEXT    NOT NULL DEFAULT 'new',
-    created_at      TEXT    NOT NULL DEFAULT {_NOW_UTC}
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    date_of_birth TEXT,
+    gender TEXT,
+    height_cm REAL CHECK (height_cm > 0),
+    goal TEXT,
+    phone TEXT UNIQUE,
+    handle TEXT,
+    timezone TEXT NOT NULL DEFAULT 'Europe/London',
+    onboarding_step TEXT NOT NULL DEFAULT 'new',
+    created_at TEXT NOT NULL DEFAULT {_NOW_UTC}
 );
 
 CREATE TABLE IF NOT EXISTS body_metrics (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    date      TEXT    NOT NULL,
-    weight_kg REAL    NOT NULL CHECK (weight_kg > 0),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    weight_kg REAL NOT NULL CHECK (weight_kg > 0),
     UNIQUE (user_id, date)
 );
 
 CREATE TABLE IF NOT EXISTS daily_status (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    date        TEXT    NOT NULL,
-    sleep_hours REAL    CHECK (sleep_hours BETWEEN 0 AND 24),
-    fatigue     INTEGER CHECK (fatigue  BETWEEN 1 AND 10),
-    recovery    INTEGER CHECK (recovery BETWEEN 1 AND 10),
-    notes       TEXT,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    sleep_hours REAL CHECK (sleep_hours BETWEEN 0 AND 24),
+    fatigue INTEGER CHECK (fatigue BETWEEN 1 AND 10),
+    recovery INTEGER CHECK (recovery BETWEEN 1 AND 10),
+    notes TEXT,
     UNIQUE (user_id, date)
 );
 
 CREATE TABLE IF NOT EXISTS meals (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    logged_at   TEXT    NOT NULL,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    logged_at TEXT NOT NULL,
     description TEXT,
-    calories    REAL    CHECK (calories >= 0),
-    protein     REAL    CHECK (protein  >= 0),
-    carbs       REAL    CHECK (carbs    >= 0),
-    fat         REAL    CHECK (fat      >= 0),
-    source      TEXT    NOT NULL DEFAULT 'text'
-                        CHECK (source IN ('text', 'photo', 'manual')),
-    image_url   TEXT,
-    confidence  REAL    CHECK (confidence BETWEEN 0 AND 1)
+    calories REAL CHECK (calories >= 0),
+    protein REAL CHECK (protein >= 0),
+    carbs REAL CHECK (carbs >= 0),
+    fat REAL CHECK (fat >= 0),
+    source TEXT NOT NULL DEFAULT 'text'
+        CHECK (source IN ('text', 'photo', 'manual')),
+    image_url TEXT,
+    confidence REAL CHECK (confidence BETWEEN 0 AND 1)
 );
 
 CREATE TABLE IF NOT EXISTS exercises (
-    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE
 );
 
 CREATE TABLE IF NOT EXISTS workout_sessions (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    started_at  TEXT,
-    ended_at    TEXT,
-    session_rpe REAL    CHECK (session_rpe BETWEEN 1 AND 10),
-    notes       TEXT,
-    CHECK (ended_at IS NULL OR ended_at >= started_at)
+    {SESSION_COLUMNS}
 );
 
 CREATE TABLE IF NOT EXISTS workout_sets (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id  INTEGER NOT NULL REFERENCES workout_sessions(id) ON DELETE CASCADE,
-    exercise_id INTEGER NOT NULL REFERENCES exercises(id) ON DELETE RESTRICT,
-    set_number  INTEGER NOT NULL CHECK (set_number >= 1),
-    weight_kg   REAL    CHECK (weight_kg >= 0),
-    reps        INTEGER CHECK (reps >= 0),
-    rpe         REAL    CHECK (rpe BETWEEN 1 AND 10),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL
+        REFERENCES workout_sessions(id) ON DELETE CASCADE,
+    exercise_id INTEGER NOT NULL
+        REFERENCES exercises(id) ON DELETE RESTRICT,
+    set_number INTEGER NOT NULL CHECK (set_number >= 1),
+    weight_kg REAL CHECK (weight_kg >= 0),
+    reps INTEGER CHECK (reps >= 0),
+    rpe REAL CHECK (rpe BETWEEN 1 AND 10),
     UNIQUE (session_id, set_number)
 );
 
 CREATE TABLE IF NOT EXISTS messages (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    channel     TEXT,
-    role        TEXT    NOT NULL CHECK (role IN ('user', 'assistant')),
-    content     TEXT    NOT NULL,
-    external_id TEXT    UNIQUE,   -- provider message id; dedupes webhook retries
-    created_at  TEXT    NOT NULL DEFAULT {_NOW_UTC}
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel TEXT,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content TEXT NOT NULL,
+    external_id TEXT UNIQUE,
+    created_at TEXT NOT NULL DEFAULT {_NOW_UTC},
+
+    processing_status TEXT NOT NULL DEFAULT 'completed'
+        CHECK (
+            processing_status IN (
+                'pending', 'processing', 'completed', 'failed'
+            )
+        ),
+
+    retry_count INTEGER NOT NULL DEFAULT 0
+        CHECK (retry_count >= 0),
+
+    processing_started_at TEXT,
+    processed_at TEXT,
+    next_retry_at TEXT,
+    last_error TEXT
 );
 
--- ------------------------------------------------------------ PHASE 2 ----
+CREATE TABLE IF NOT EXISTS operation_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    operation_key TEXT NOT NULL,
+    operation_type TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    result_json TEXT NOT NULL CHECK (json_valid(result_json)),
+    created_at TEXT NOT NULL DEFAULT {_NOW_UTC},
+    UNIQUE (user_id, operation_key)
+);
 
 CREATE TABLE IF NOT EXISTS form_analyses (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    set_id        INTEGER REFERENCES workout_sets(id) ON DELETE SET NULL,  -- nullable
-    exercise_id   INTEGER NOT NULL REFERENCES exercises(id) ON DELETE RESTRICT,
-    status        TEXT    NOT NULL DEFAULT 'pending'
-                          CHECK (status IN ('pending', 'done', 'failed')),
-    rep_count     INTEGER CHECK (rep_count >= 0),
-    overall_score REAL    CHECK (overall_score BETWEEN 0 AND 100),
-    summary       TEXT,
-    created_at    TEXT    NOT NULL DEFAULT {_NOW_UTC}
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    set_id INTEGER REFERENCES workout_sets(id) ON DELETE SET NULL,
+    exercise_id INTEGER NOT NULL
+        REFERENCES exercises(id) ON DELETE RESTRICT,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'done', 'failed')),
+    rep_count INTEGER CHECK (rep_count >= 0),
+    overall_score REAL CHECK (overall_score BETWEEN 0 AND 100),
+    summary TEXT,
+    created_at TEXT NOT NULL DEFAULT {_NOW_UTC}
 );
 
 CREATE TABLE IF NOT EXISTS form_reps (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    analysis_id INTEGER NOT NULL REFERENCES form_analyses(id) ON DELETE CASCADE,
-    rep_number  INTEGER NOT NULL CHECK (rep_number >= 1),
-    score       REAL    CHECK (score BETWEEN 0 AND 100),
-    metrics     TEXT    CHECK (metrics IS NULL OR json_valid(metrics)),  -- JSON
-    issues      TEXT    CHECK (issues  IS NULL OR json_valid(issues)),   -- JSON
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    analysis_id INTEGER NOT NULL
+        REFERENCES form_analyses(id) ON DELETE CASCADE,
+    rep_number INTEGER NOT NULL CHECK (rep_number >= 1),
+    score REAL CHECK (score BETWEEN 0 AND 100),
+    metrics TEXT CHECK (metrics IS NULL OR json_valid(metrics)),
+    issues TEXT CHECK (issues IS NULL OR json_valid(issues)),
     UNIQUE (analysis_id, rep_number)
 );
+"""
 
--- ------------------------------------------------------------- INDEXES ----
--- (user_id, date) on body_metrics / daily_status is already covered by UNIQUE.
 
+INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_workout_sessions_user_started
     ON workout_sessions (user_id, started_at);
+
+CREATE INDEX IF NOT EXISTS idx_workout_sessions_user_date
+    ON workout_sessions (user_id, date DESC, id DESC);
+
 CREATE INDEX IF NOT EXISTS idx_meals_user_logged
     ON meals (user_id, logged_at);
+
 CREATE INDEX IF NOT EXISTS idx_messages_user_created
     ON messages (user_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_messages_processing
+    ON messages (processing_status, next_retry_at, id);
+
 CREATE INDEX IF NOT EXISTS idx_workout_sets_exercise
     ON workout_sets (exercise_id);
+
+CREATE INDEX IF NOT EXISTS idx_workout_sets_session_exercise
+    ON workout_sets (session_id, exercise_id);
+
 CREATE INDEX IF NOT EXISTS idx_form_analyses_user_created
     ON form_analyses (user_id, created_at);
+
 CREATE INDEX IF NOT EXISTS idx_form_analyses_set
     ON form_analyses (set_id);
 """
 
 
-def _check_not_legacy(conn):
-    """The old v1 schema used users.user_id; CREATE IF NOT EXISTS would silently keep it."""
-    cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
-    if cols and "id" not in cols:
-        raise RuntimeError(
-            f"{DB_NAME} has the old schema (v1). Delete it and run init_db() again."
+VALIDATION_RULES = {
+    "users": """
+        NEW.onboarding_step NOT IN (
+            'new', 'introduced', 'established'
         )
+    """,
+
+    "body_metrics": """
+        NEW.weight_kg > 1000
+    """,
+
+    "workout_sets": """
+        NEW.weight_kg > 1000
+        OR NEW.reps > 10000
+        OR NEW.set_number > 10000
+    """,
+
+    "meals": """
+        NEW.calories > 50000
+        OR NEW.protein > 5000
+        OR NEW.carbs > 5000
+        OR NEW.fat > 5000
+    """
+}
+
+
+def _install_validation_triggers(conn):
+    for table, condition in VALIDATION_RULES.items():
+        for event in ("INSERT", "UPDATE"):
+            trigger_name = f"validate_{table}_{event.lower()}"
+
+            conn.execute(f"""
+                CREATE TRIGGER IF NOT EXISTS {trigger_name}
+                BEFORE {event} ON {table}
+                FOR EACH ROW
+                WHEN {condition}
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'Invalid data in {table}'
+                    );
+                END
+            """)
+
+
+def _execute_statements(conn, script):
+    for statement in script.split(";"):
+        statement = statement.strip()
+
+        if statement:
+            conn.execute(statement)
+
+
+def _table_columns(conn, table):
+    return {
+        row["name"]: dict(row)
+        for row in conn.execute(f"PRAGMA table_info({table})")
+    }
+
+
+def _check_not_legacy(conn):
+    columns = _table_columns(conn, "users")
+
+    if columns and "id" not in columns:
+        raise RuntimeError(
+            "Unsupported legacy database schema. "
+            "Existing data has not been deleted."
+        )
+
+
+def _local_date(timestamp, timezone):
+    if not timestamp:
+        return None
+
+    try:
+        value = datetime.fromisoformat(
+            timestamp.replace("Z", "+00:00")
+        )
+
+        if value.tzinfo is None:
+            return None
+
+        return value.astimezone(
+            ZoneInfo(timezone)
+        ).date().isoformat()
+
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def _migrate_workout_sessions(conn):
+    columns = _table_columns(conn, "workout_sessions")
+
+    if not columns:
+        return
+
+    needs_rebuild = (
+        "date" not in columns
+        or columns["started_at"]["notnull"] == 1
+    )
+
+    if not needs_rebuild:
+        return
+
+    conn.execute(f"""
+        CREATE TABLE workout_sessions_v2 (
+            {SESSION_COLUMNS}
+        )
+    """)
+
+    existing_date = (
+        "s.date AS existing_date"
+        if "date" in columns
+        else "NULL AS existing_date"
+    )
+
+    rows = conn.execute(f"""
+        SELECT
+            s.*,
+            u.timezone AS user_timezone,
+            {existing_date}
+        FROM workout_sessions AS s
+        JOIN users AS u ON u.id = s.user_id
+    """).fetchall()
+
+    for row in rows:
+        date = row["existing_date"]
+
+        if not date:
+            date = _local_date(
+                row["started_at"] or row["ended_at"],
+                row["user_timezone"]
+            )
+
+        conn.execute("""
+            INSERT INTO workout_sessions_v2 (
+                id,
+                user_id,
+                date,
+                started_at,
+                ended_at,
+                session_rpe,
+                notes
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            row["id"],
+            row["user_id"],
+            date,
+            row["started_at"],
+            row["ended_at"],
+            row["session_rpe"],
+            row["notes"]
+        ))
+
+    conn.execute("DROP TABLE workout_sessions")
+
+    conn.execute("""
+        ALTER TABLE workout_sessions_v2
+        RENAME TO workout_sessions
+    """)
+
+
+def _migrate_messages(conn):
+    columns = _table_columns(conn, "messages")
+
+    if not columns:
+        return
+
+    additions = {
+        "processing_status": """
+            TEXT NOT NULL DEFAULT 'completed'
+            CHECK (
+                processing_status IN (
+                    'pending', 'processing',
+                    'completed', 'failed'
+                )
+            )
+        """,
+
+        "retry_count": """
+            INTEGER NOT NULL DEFAULT 0
+            CHECK (retry_count >= 0)
+        """,
+
+        "processing_started_at": "TEXT",
+        "processed_at": "TEXT",
+        "next_retry_at": "TEXT",
+        "last_error": "TEXT"
+    }
+
+    for name, definition in additions.items():
+        if name not in columns:
+            conn.execute(f"""
+                ALTER TABLE messages
+                ADD COLUMN {name} {definition}
+            """)
 
 
 def init_db():
     conn = get_connection()
+
     try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("BEGIN IMMEDIATE")
+
         _check_not_legacy(conn)
-        conn.executescript(SCHEMA)
-        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+        version = conn.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0]
+
+        if version > SCHEMA_VERSION:
+            raise RuntimeError(
+                "Database schema is newer than this application."
+            )
+
+        _execute_statements(conn, SCHEMA)
+
+        if version < 2:
+            _migrate_workout_sessions(conn)
+            _migrate_messages(conn)
+
+        _execute_statements(conn, INDEXES)
+        _install_validation_triggers(conn)
+
+        violations = conn.execute(
+            "PRAGMA foreign_key_check"
+        ).fetchall()
+
+        if violations:
+            raise RuntimeError(
+                f"Migration failed: {len(violations)} "
+                "foreign key violations."
+            )
+
+        conn.execute(
+            f"PRAGMA user_version = {SCHEMA_VERSION}"
+        )
+
         conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
     finally:
+        conn.execute("PRAGMA foreign_keys = ON")
         conn.close()
 
 

@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -9,6 +10,13 @@ from pydantic import (
     field_validator,
     model_validator
 )
+
+
+OnboardingStep = Literal[
+    "new",
+    "introduced",
+    "established"
+]
 
 
 # ============================================================
@@ -40,6 +48,29 @@ def validate_timezone(value: str) -> str:
         raise ValueError("Invalid timezone")
 
     return value
+
+
+def normalize_phone(value: str | None) -> str | None:
+    if value is None:
+        return None
+
+    value = re.sub(r"[\s()\-]", "", value)
+
+    if value.startswith("00"):
+        value = "+" + value[2:]
+
+    if not re.fullmatch(r"\+[1-9][0-9]{1,14}", value):
+        raise ValueError(
+            "Phone number must include an international country code"
+        )
+
+    return value
+
+
+def validate_time_order(started_at, ended_at):
+    if started_at is not None and ended_at is not None:
+        if ended_at < started_at:
+            raise ValueError("End time cannot precede start time")
 
 
 # ============================================================
@@ -80,12 +111,15 @@ class UserCreate(StrictModel):
     gender: str | None = Field(default=None, max_length=50)
     height_cm: float | None = Field(default=None, gt=0, le=300)
     goal: str | None = Field(default=None, max_length=2000)
-    phone: str | None = Field(
-        default=None,
-        pattern=r"^\+[1-9][0-9]{1,14}$"
-    )
+    phone: str | None = Field(default=None, max_length=50)
     handle: str | None = Field(default=None, max_length=100)
     timezone: str = Field(default="Europe/London", max_length=100)
+    onboarding_step: OnboardingStep = "new"
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, value):
+        return normalize_phone(value)
 
     @field_validator("date_of_birth")
     @classmethod
@@ -110,12 +144,15 @@ class UserUpdate(UpdateModel):
     gender: str | None = Field(default=None, max_length=50)
     height_cm: float | None = Field(default=None, gt=0, le=300)
     goal: str | None = Field(default=None, max_length=2000)
-    phone: str | None = Field(
-        default=None,
-        pattern=r"^\+[1-9][0-9]{1,14}$"
-    )
+    phone: str | None = Field(default=None, max_length=50)
     handle: str | None = Field(default=None, max_length=100)
     timezone: str | None = Field(default=None, max_length=100)
+    onboarding_step: OnboardingStep | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, value):
+        return normalize_phone(value)
 
     @field_validator("date_of_birth")
     @classmethod
@@ -132,7 +169,12 @@ class UserUpdate(UpdateModel):
 
     @model_validator(mode="after")
     def check_required_fields(self):
-        self.reject_null_fields("name", "timezone")
+        self.reject_null_fields(
+            "name",
+            "timezone",
+            "onboarding_step"
+        )
+
         return self
 
 
@@ -213,10 +255,10 @@ class DailyStatusUpdate(UpdateModel):
 class MealCreate(StrictModel):
     logged_at: str
     description: str | None = Field(default=None, max_length=5000)
-    calories: float | None = Field(default=None, ge=0)
-    protein: float | None = Field(default=None, ge=0)
-    carbs: float | None = Field(default=None, ge=0)
-    fat: float | None = Field(default=None, ge=0)
+    calories: float | None = Field(default=None, ge=0, le=50000)
+    protein: float | None = Field(default=None, ge=0, le=5000)
+    carbs: float | None = Field(default=None, ge=0, le=5000)
+    fat: float | None = Field(default=None, ge=0, le=5000)
     source: Literal["text", "photo", "manual"] = "text"
     image_url: str | None = Field(default=None, max_length=2048)
     confidence: float | None = Field(default=None, ge=0, le=1)
@@ -230,10 +272,10 @@ class MealCreate(StrictModel):
 class MealUpdate(UpdateModel):
     logged_at: str | None = None
     description: str | None = Field(default=None, max_length=5000)
-    calories: float | None = Field(default=None, ge=0)
-    protein: float | None = Field(default=None, ge=0)
-    carbs: float | None = Field(default=None, ge=0)
-    fat: float | None = Field(default=None, ge=0)
+    calories: float | None = Field(default=None, ge=0, le=50000)
+    protein: float | None = Field(default=None, ge=0, le=5000)
+    carbs: float | None = Field(default=None, ge=0, le=5000)
+    fat: float | None = Field(default=None, ge=0, le=5000)
     source: Literal["text", "photo", "manual"] | None = None
     image_url: str | None = Field(default=None, max_length=2048)
     confidence: float | None = Field(default=None, ge=0, le=1)
@@ -274,34 +316,20 @@ class ExerciseUpdate(UpdateModel):
 # ============================================================
 
 class WorkoutSessionCreate(StrictModel):
-    started_at: str
-    ended_at: str | None = None
-    session_rpe: float | None = Field(default=None, ge=1, le=10)
-    notes: str | None = Field(default=None, max_length=5000)
-
-    @field_validator("started_at", "ended_at")
-    @classmethod
-    def check_timestamp(cls, value):
-        if value is not None:
-            validate_timestamp(value)
-
-        return value
-
-    @model_validator(mode="after")
-    def check_time_order(self):
-        if self.ended_at is not None:
-            if self.ended_at < self.started_at:
-                raise ValueError("End time cannot precede start time")
-
-        return self
-
-
-class WorkoutSessionUpdate(UpdateModel):
+    date: str | None = None
     started_at: str | None = None
     ended_at: str | None = None
     session_rpe: float | None = Field(default=None, ge=1, le=10)
     notes: str | None = Field(default=None, max_length=5000)
 
+    @field_validator("date")
+    @classmethod
+    def check_date(cls, value):
+        if value is not None:
+            validate_date(value)
+
+        return value
+
     @field_validator("started_at", "ended_at")
     @classmethod
     def check_timestamp(cls, value):
@@ -311,12 +339,52 @@ class WorkoutSessionUpdate(UpdateModel):
         return value
 
     @model_validator(mode="after")
-    def check_required_fields(self):
-        self.reject_null_fields("started_at")
+    def check_session(self):
+        validate_time_order(self.started_at, self.ended_at)
 
-        if self.started_at is not None and self.ended_at is not None:
-            if self.ended_at < self.started_at:
-                raise ValueError("End time cannot precede start time")
+        if (
+            self.date is None
+            and self.started_at is None
+            and self.ended_at is None
+        ):
+            raise ValueError(
+                "A workout date or timestamp is required"
+            )
+
+        return self
+
+
+class WorkoutSessionUpdate(UpdateModel):
+    date: str | None = None
+    started_at: str | None = None
+    ended_at: str | None = None
+    session_rpe: float | None = Field(default=None, ge=1, le=10)
+    notes: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("date")
+    @classmethod
+    def check_date(cls, value):
+        if value is not None:
+            validate_date(value)
+
+        return value
+
+    @field_validator("started_at", "ended_at")
+    @classmethod
+    def check_timestamp(cls, value):
+        if value is not None:
+            validate_timestamp(value)
+
+        return value
+
+    @model_validator(mode="after")
+    def check_session(self):
+        self.reject_null_fields("date")
+
+        validate_time_order(
+            self.started_at,
+            self.ended_at
+        )
 
         return self
 
@@ -328,22 +396,126 @@ class WorkoutSessionUpdate(UpdateModel):
 class WorkoutSetCreate(StrictModel):
     session_id: int = Field(gt=0)
     exercise_id: int = Field(gt=0)
-    set_number: int = Field(ge=1)
-    weight_kg: float | None = Field(default=None, ge=0)
-    reps: int | None = Field(default=None, ge=0)
+    set_number: int = Field(ge=1, le=10000)
+    weight_kg: float | None = Field(default=None, ge=0, le=1000)
+    reps: int | None = Field(default=None, ge=0, le=10000)
     rpe: float | None = Field(default=None, ge=1, le=10)
 
 
 class WorkoutSetUpdate(UpdateModel):
     exercise_id: int | None = Field(default=None, gt=0)
-    set_number: int | None = Field(default=None, ge=1)
-    weight_kg: float | None = Field(default=None, ge=0)
-    reps: int | None = Field(default=None, ge=0)
+    set_number: int | None = Field(default=None, ge=1, le=10000)
+    weight_kg: float | None = Field(default=None, ge=0, le=1000)
+    reps: int | None = Field(default=None, ge=0, le=10000)
     rpe: float | None = Field(default=None, ge=1, le=10)
 
     @model_validator(mode="after")
     def check_required_fields(self):
         self.reject_null_fields("exercise_id", "set_number")
+        return self
+
+
+# ============================================================
+# Atomic workout operations
+# ============================================================
+
+class BatchWorkoutSet(StrictModel):
+    exercise_id: int | None = Field(default=None, gt=0)
+    exercise_name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200
+    )
+
+    weight_kg: float | None = Field(default=None, ge=0, le=1000)
+    reps: int | None = Field(default=None, ge=0, le=10000)
+    rpe: float | None = Field(default=None, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def check_exercise(self):
+        if (self.exercise_id is None) == (self.exercise_name is None):
+            raise ValueError(
+                "Provide exactly one exercise_id or exercise_name"
+            )
+
+        return self
+
+
+class WorkoutBatchCreate(StrictModel):
+    operation_key: str = Field(min_length=1, max_length=255)
+
+    session_id: int | None = Field(default=None, gt=0)
+    session: WorkoutSessionCreate | None = None
+
+    sets: list[BatchWorkoutSet] = Field(
+        min_length=1,
+        max_length=200
+    )
+
+    @model_validator(mode="after")
+    def check_session(self):
+        if (self.session_id is None) == (self.session is None):
+            raise ValueError(
+                "Provide either an existing session_id "
+                "or a new session"
+            )
+
+        return self
+
+
+class BatchSetCorrection(StrictModel):
+    set_id: int = Field(gt=0)
+    changes: WorkoutSetUpdate
+
+
+class WorkoutBatchCorrection(StrictModel):
+    operation_key: str = Field(min_length=1, max_length=255)
+
+    session: WorkoutSessionUpdate | None = None
+
+    sets: list[BatchSetCorrection] = Field(
+        default_factory=list,
+        max_length=200
+    )
+
+    @model_validator(mode="after")
+    def check_corrections(self):
+        if self.session is None and not self.sets:
+            raise ValueError("No corrections provided")
+
+        set_ids = [item.set_id for item in self.sets]
+
+        if len(set_ids) != len(set(set_ids)):
+            raise ValueError("Duplicate set IDs in correction batch")
+
+        return self
+
+
+# ============================================================
+# Query filters
+# ============================================================
+
+class RecordFilters(StrictModel):
+    since: str | None = None
+    until: str | None = None
+    session_id: int | None = Field(default=None, gt=0)
+    exercise_id: int | None = Field(default=None, gt=0)
+    order: Literal["asc", "desc"] = "desc"
+
+    @field_validator("since", "until")
+    @classmethod
+    def check_date(cls, value):
+        if value is not None:
+            validate_date(value)
+
+        return value
+
+    @model_validator(mode="after")
+    def check_range(self):
+        if self.since is not None and self.until is not None:
+            if self.until < self.since:
+                raise ValueError("until cannot precede since")
+
         return self
 
 
@@ -359,7 +531,11 @@ class MessageCreate(StrictModel):
 
 
 class MessageUpdate(UpdateModel):
-    content: str | None = Field(default=None, min_length=1, max_length=50000)
+    content: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=50000
+    )
 
     @model_validator(mode="after")
     def check_required_fields(self):

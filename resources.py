@@ -9,11 +9,13 @@ RESOURCES = {
     "messages": "messages"
 }
 
+
 def resolve_resource(resource: str) -> str:
     if resource not in RESOURCES:
         raise ValueError(f"Unknown resource: {resource}")
 
     return RESOURCES[resource]
+
 
 WRITABLE_FIELDS = {
     "users": {
@@ -36,7 +38,7 @@ WRITABLE_FIELDS = {
         "name"
     },
     "workout_sessions": {
-        "user_id", "started_at", "ended_at",
+        "user_id", "date", "started_at", "ended_at",
         "session_rpe", "notes"
     },
     "workout_sets": {
@@ -48,6 +50,7 @@ WRITABLE_FIELDS = {
         "content", "external_id"
     }
 }
+
 
 def validate_fields(resource: str, data: dict) -> None:
     resolve_resource(resource)

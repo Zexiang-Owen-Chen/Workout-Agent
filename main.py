@@ -1,8 +1,9 @@
 from dotenv import load_dotenv
-from linq_webhook import router as linq_router
+
 load_dotenv()
 
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import (
     FastAPI,
@@ -14,11 +15,19 @@ from fastapi import (
 )
 
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 import database
 import services
 
 from auth import require_service_auth, validate_auth_config
+from linq_webhook import router as linq_router
+from message_worker import MessageWorker
+
+from schemas import (
+    WorkoutBatchCreate,
+    WorkoutBatchCorrection
+)
 
 
 # ============================================================
@@ -27,19 +36,32 @@ from auth import require_service_auth, validate_auth_config
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+
     validate_auth_config()
     database.init_db()
 
-    yield
+    worker = MessageWorker()
+
+    app.state.message_worker = worker
+
+    worker.start()
+
+    try:
+        yield
+
+    finally:
+        await run_in_threadpool(worker.stop)
 
 
 app = FastAPI(
     title="Workout Agent API",
     description="Backend API for the Workout Agent",
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan
 )
+
 app.include_router(linq_router)
+
 
 # ============================================================
 # Exception handling
@@ -58,7 +80,10 @@ async def handle_service_error(
     request: Request,
     error: services.ServiceError
 ):
-    status_code = ERROR_STATUS_CODES.get(type(error), 500)
+    status_code = ERROR_STATUS_CODES.get(
+        type(error),
+        500
+    )
 
     return JSONResponse(
         status_code=status_code,
@@ -129,6 +154,7 @@ def register_user(data: dict = Body(...)):
     dependencies=[Depends(require_service_auth)]
 )
 def find_user_by_phone(data: dict = Body(...)):
+
     if set(data) != {"phone"}:
         raise services.InvalidDataError(
             "Only the phone field is accepted"
@@ -164,7 +190,10 @@ def update_user_profile(
     user_id: int = Path(gt=0),
     data: dict = Body(...)
 ):
-    return services.update_user_profile(user_id, data)
+    return services.update_user_profile(
+        user_id,
+        data
+    )
 
 
 # ============================================================
@@ -176,12 +205,15 @@ def update_user_profile(
     dependencies=[Depends(require_service_auth)]
 )
 def get_or_create_exercise(data: dict = Body(...)):
+
     if set(data) != {"name"}:
         raise services.InvalidDataError(
             "Only the name field is accepted"
         )
 
-    return services.get_or_create_exercise(data["name"])
+    return services.get_or_create_exercise(
+        data["name"]
+    )
 
 
 # ============================================================
@@ -203,6 +235,77 @@ def get_conversation_history(
 
 
 # ============================================================
+# Daily summary
+# ============================================================
+
+@app.get(
+    "/api/users/{user_id}/daily-summary",
+    dependencies=[Depends(require_service_auth)],
+    summary="Get daily workout, nutrition and recovery summary"
+)
+def get_daily_summary(
+    user_id: int = Path(gt=0),
+    date: str = Query(
+        ...,
+        description="Local date in YYYY-MM-DD format"
+    )
+):
+    return services.get_daily_summary(
+        user_id,
+        date
+    )
+
+
+# ============================================================
+# Atomic workout creation and append
+# ============================================================
+
+@app.post(
+    "/api/users/{user_id}/workouts",
+    status_code=201,
+    dependencies=[Depends(require_service_auth)],
+    summary="Create or append workout sets atomically"
+)
+def create_workout_batch(
+    user_id: int = Path(gt=0),
+    data: WorkoutBatchCreate = Body(...)
+):
+    result = services.create_workout_batch(
+        user_id,
+        data.model_dump(exclude_unset=True)
+    )
+
+    if result.get("replayed"):
+        return JSONResponse(
+            status_code=200,
+            content=result
+        )
+
+    return result
+
+
+# ============================================================
+# Atomic workout correction
+# ============================================================
+
+@app.patch(
+    "/api/users/{user_id}/workouts/{session_id}",
+    dependencies=[Depends(require_service_auth)],
+    summary="Correct a workout session and its sets atomically"
+)
+def correct_workout_batch(
+    user_id: int = Path(gt=0),
+    session_id: int = Path(gt=0),
+    data: WorkoutBatchCorrection = Body(...)
+):
+    return services.correct_workout_batch(
+        user_id,
+        session_id,
+        data.model_dump(exclude_unset=True)
+    )
+
+
+# ============================================================
 # Generic resource endpoints
 # ============================================================
 
@@ -213,14 +316,56 @@ def get_conversation_history(
 def list_records(
     resource: str,
     user_id: int = Path(gt=0),
-    limit: int = Query(default=100, ge=1, le=100),
-    offset: int = Query(default=0, ge=0)
+
+    limit: int = Query(
+        default=100,
+        ge=1,
+        le=100
+    ),
+
+    offset: int = Query(
+        default=0,
+        ge=0
+    ),
+
+    since: str | None = Query(
+        default=None,
+        description="Inclusive local start date (YYYY-MM-DD)"
+    ),
+
+    until: str | None = Query(
+        default=None,
+        description="Inclusive local end date (YYYY-MM-DD)"
+    ),
+
+    session_id: int | None = Query(
+        default=None,
+        gt=0
+    ),
+
+    exercise_id: int | None = Query(
+        default=None,
+        gt=0
+    ),
+
+    order: Literal["asc", "desc"] = Query(
+        default="desc"
+    )
 ):
+    filters = {
+        "since": since,
+        "until": until,
+        "session_id": session_id,
+        "exercise_id": exercise_id,
+        "order": order
+    }
+
     return services.list_user_records(
         resource,
         user_id,
         limit,
-        offset
+        offset,
+        filters
     )
 
 

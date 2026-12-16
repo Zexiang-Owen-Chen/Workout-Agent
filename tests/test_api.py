@@ -795,5 +795,5 @@ def test_pagination(client):
     records = response.json()
 
     assert len(records) == 2
-    assert records[0]["date"] == "2026-12-02"
+    assert records[0]["date"] == "2026-12-04"
     assert records[1]["date"] == "2026-12-03"

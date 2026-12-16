@@ -225,3 +225,6 @@ workout.db*
 .env.*
 !.env.example
 workout_legacy.db*
+workout_backup_*.db*
+test_linq_send.py
+.vscode/
