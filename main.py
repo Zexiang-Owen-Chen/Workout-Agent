@@ -1,5 +1,5 @@
 from dotenv import load_dotenv
-
+from linq_webhook import router as linq_router
 load_dotenv()
 
 from contextlib import asynccontextmanager
@@ -39,7 +39,7 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan
 )
-
+app.include_router(linq_router)
 
 # ============================================================
 # Exception handling

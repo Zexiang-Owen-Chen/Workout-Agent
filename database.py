@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS exercises (
 CREATE TABLE IF NOT EXISTS workout_sessions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    started_at  TEXT    NOT NULL,
+    started_at  TEXT,
     ended_at    TEXT,
     session_rpe REAL    CHECK (session_rpe BETWEEN 1 AND 10),
     notes       TEXT,
