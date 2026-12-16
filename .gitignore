@@ -222,3 +222,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 workout.db*
+clips/
+models/
+.venv/
+*.mp4
