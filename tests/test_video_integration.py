@@ -252,8 +252,8 @@ def test_feedback_repeated_issues():
             "overall_score": 75,
             "confidence": 0.9,
             "reps": [
-                {"issues": ["Limited depth"]},
-                {"issues": ["Limited depth"]},
+                {"score": 75, "issues": ["Limited depth"]},
+                {"score": 75, "issues": ["Limited depth"]},
             ],
         },
         "squat",

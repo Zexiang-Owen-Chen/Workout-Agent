@@ -69,16 +69,20 @@ class MessageWorker:
 
         for future in finished:
 
-            message_id = self.active_tasks.pop(future)
+            message_id, started = self.active_tasks.pop(
+                future
+            )
 
             try:
 
                 result = future.result()
 
                 logger.info(
-                    "Message %s finished: %s",
+                    "Message %s finished: %s "
+                    "worker_seconds=%.3f",
                     message_id,
-                    result.get("status")
+                    result.get("status"),
+                    time.monotonic() - started
                 )
 
             except Exception as error:
@@ -111,7 +115,10 @@ class MessageWorker:
                 task
             )
 
-            self.active_tasks[future] = task["id"]
+            self.active_tasks[future] = (
+                task["id"],
+                time.monotonic(),
+            )
 
 
     # ========================================================
@@ -120,9 +127,10 @@ class MessageWorker:
 
     def recover_messages(self) -> None:
 
-        active_message_ids = set(
-            self.active_tasks.values()
-        )
+        active_message_ids = {
+            message_id
+            for message_id, _ in self.active_tasks.values()
+        }
 
         recovered = recover_stale_messages(
             active_message_ids=active_message_ids

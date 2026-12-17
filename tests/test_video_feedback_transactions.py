@@ -545,3 +545,137 @@ def test_database_integrity(db):
         assert conn.execute(
             "PRAGMA foreign_key_check"
         ).fetchall() == []
+
+
+def insert_active_proactive(db, user_id):
+
+    with closing(db()) as conn:
+
+        cursor = conn.execute(
+            """
+            INSERT INTO messages (
+                user_id,
+                channel,
+                role,
+                content,
+                external_id,
+                processing_status
+            )
+            VALUES (
+                ?, 'linq', 'assistant',
+                'Test proactive message',
+                ?, 'processing'
+            )
+            """,
+            (
+                user_id,
+                f"linq:proactive:test-{user_id}",
+            ),
+        )
+
+        conn.commit()
+
+        return cursor.lastrowid
+
+
+def test_proactive_blocks_same_user_video_feedback(db):
+
+    prepare_video(db, 1)
+
+    insert_active_proactive(db, 1)
+
+    assert video_feedback.claim_feedback() is None
+
+
+def test_proactive_does_not_block_other_user_feedback(db):
+
+    prepare_video(db, 1)
+
+    second_id = prepare_video(db, 2)
+
+    insert_active_proactive(db, 1)
+
+    task = video_feedback.claim_feedback()
+
+    assert task is not None
+
+    assert task["attachment_id"] == second_id
+
+    assert task["user_id"] == 2
+
+
+def test_video_feedback_blocks_second_same_user_feedback(db):
+
+    prepare_video(db, 1)
+
+    prepare_video(db, 1)
+
+    assert video_feedback.claim_feedback() is not None
+
+    assert video_feedback.claim_feedback() is None
+
+
+def test_video_feedback_blocks_proactive_permission(db):
+
+    from proactive_policy import evaluate_contact_permission
+
+    prepare_video(db, 1)
+
+    assert video_feedback.claim_feedback() is not None
+
+    with closing(db()) as conn:
+
+        permission = evaluate_contact_permission(
+            conn,
+            1,
+        )
+
+        assert (
+            "video_feedback_in_progress"
+            in permission["blocking_reasons"]
+        )
+
+
+def test_video_feedback_does_not_block_other_user_permission(db):
+
+    from proactive_policy import evaluate_contact_permission
+
+    prepare_video(db, 1)
+
+    assert video_feedback.claim_feedback() is not None
+
+    with closing(db()) as conn:
+
+        permission = evaluate_contact_permission(
+            conn,
+            2,
+        )
+
+        assert (
+            "video_feedback_in_progress"
+            not in permission["blocking_reasons"]
+        )
+
+
+def test_concurrent_feedback_same_user_multiple_videos(db):
+
+    for _ in range(3):
+
+        prepare_video(db, 1)
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+
+        results = list(
+            executor.map(
+                lambda _: video_feedback.claim_feedback(),
+                range(20),
+            )
+        )
+
+    claimed = [
+        result
+        for result in results
+        if result is not None
+    ]
+
+    assert len(claimed) == 1

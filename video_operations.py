@@ -13,7 +13,11 @@ from video_database import initialise_video_schema
 from video_runner import (
     SUPPORTED_EXERCISES,
     validate_result,
+    failed_result,
 )
+
+
+from video_failures import failure_message
 
 
 MAX_ATTACHMENTS_PER_MESSAGE = 3
@@ -416,6 +420,14 @@ def expire_videos():
             SET status = 'expired',
                 media_url = NULL,
                 claim_token = NULL,
+                result_json = CASE
+                    WHEN status = 'pending' THEN ?
+                    ELSE NULL
+                END,
+                last_error = CASE
+                    WHEN status = 'pending' THEN 'Expired'
+                    ELSE NULL
+                END,
                 updated_at = ?
             WHERE status IN (
                 'awaiting_intent',
@@ -423,7 +435,16 @@ def expire_videos():
             )
                 AND expires_at <= ?
             """,
-            (now, now),
+            (
+                json.dumps(
+                    failed_result(
+                        failure_message("expired")
+                    ),
+                    ensure_ascii=False,
+                ),
+                now,
+                now,
+            ),
         )
 
         return cursor.rowcount
@@ -749,12 +770,19 @@ def recover_interrupted_videos(
                     claim_token = NULL,
                     processing_started_at = NULL,
                     last_error = 'InterruptedAnalysis',
+                    result_json = ?,
                     updated_at = ?
                 WHERE id = ?
                 """,
                 (
                     "pending" if retry else "failed",
                     row["media_url"] if retry else None,
+                    None if retry else json.dumps(
+                        failed_result(
+                            failure_message("interrupted")
+                        ),
+                        ensure_ascii=False,
+                    ),
                     format_time(now),
                     row["id"],
                 ),

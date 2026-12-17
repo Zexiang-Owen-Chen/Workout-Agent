@@ -445,6 +445,26 @@ def evaluate_contact_permission(
             "user_conversation_in_progress"
         )
 
+    active_video_feedback = conn.execute(
+        """
+        SELECT 1
+        FROM messages
+        WHERE user_id = ?
+            AND role = 'assistant'
+            AND channel = 'linq'
+            AND external_id LIKE 'linq:video:%'
+            AND processing_status = 'processing'
+        LIMIT 1
+        """,
+        (user_id,),
+    ).fetchone()
+
+    if active_video_feedback is not None:
+
+        reasons.append(
+            "video_feedback_in_progress"
+        )
+
     return {
         "allowed": not reasons,
 

@@ -1,4 +1,7 @@
 import hashlib
+import time
+
+from video_failures import FAILURE_MESSAGES
 import logging
 
 import database
@@ -53,6 +56,28 @@ def build_feedback(result, exercise_name):
 
     if result.get("status") != "done":
 
+        summary = result.get("summary")
+
+        safe_messages = set(
+            FAILURE_MESSAGES.values()
+        )
+
+        safe_messages.update({
+            "The video took too long to analyse. "
+            "Please send a shorter clip.",
+
+            "I couldn't process this video. "
+            "Please try a shorter, clearer clip.",
+
+            "I couldn't analyse this video reliably. "
+            "Please send a supported video with your "
+            "whole body visible from the side.",
+        })
+
+        if isinstance(summary, str) and summary in safe_messages:
+
+            return summary
+
         return (
             f"I couldn't reliably analyse your {exercise} "
             "video. Please try a shorter side-view clip "
@@ -75,10 +100,33 @@ def build_feedback(result, exercise_name):
             f"Detected repetitions: {count}."
         )
 
-    if score is not None:
+    reps = result.get("reps", [])
+
+    scored_reps = [
+        rep for rep in reps
+        if rep.get("score") is not None
+    ]
+
+    if reps:
 
         sections.append(
-            f"Estimated technique score: {score:g}/100."
+            f"Usable technique scores: "
+            f"{len(scored_reps)} of {len(reps)} detected reps."
+        )
+
+    if score is not None and scored_reps:
+
+        sections.append(
+            f"Estimated technique score: {score:g}/100 "
+            f"for the scored repetitions only."
+        )
+
+    partial = result.get("partial_reps")
+
+    if partial:
+
+        sections.append(
+            f"Partial repetitions detected: {partial}."
         )
 
     if confidence is not None and confidence < 0.75:
@@ -90,7 +138,7 @@ def build_feedback(result, exercise_name):
 
     issues = {}
 
-    for rep in result.get("reps", []):
+    for rep in scored_reps:
 
         for issue in set(rep.get("issues", [])):
 
@@ -104,7 +152,7 @@ def build_feedback(result, exercise_name):
     if ranked:
 
         sections.append(
-            "Main observations: "
+            "Observations from scored repetitions: "
             + "; ".join(
                 f"{issue} ({frequency} reps)"
                 for issue, frequency in ranked[:3]
@@ -144,7 +192,9 @@ def claim_feedback():
             LEFT JOIN video_feedback AS feedback
                 ON feedback.attachment_id = v.id
 
-            WHERE v.status IN ('completed', 'failed')
+            WHERE v.status IN (
+                'completed', 'failed', 'expired'
+            )
                 AND v.result_json IS NOT NULL
                 AND feedback.attachment_id IS NULL
                 AND original.processing_status = 'completed'
@@ -160,6 +210,18 @@ def claim_feedback():
                         AND active.channel = 'linq'
                 )
 
+            AND NOT EXISTS (
+                    SELECT 1
+                    FROM messages AS outgoing
+                    WHERE outgoing.user_id = v.user_id
+                        AND outgoing.channel = 'linq'
+                        AND outgoing.role = 'assistant'
+                        AND outgoing.processing_status = 'processing'
+                        AND (
+                            outgoing.external_id LIKE 'linq:proactive:%'
+                            OR outgoing.external_id LIKE 'linq:video:%'
+                        )
+                )
             ORDER BY v.id
 
             LIMIT 1
@@ -314,7 +376,7 @@ def prepare_personalised_feedback(task):
                         AND f.status = 'processing'
                         AND v.user_id = messages.user_id
                         AND v.status IN (
-                            'completed', 'failed'
+                            'completed', 'failed', 'expired'
                         )
                         AND u.phone = ?
                 )
@@ -373,7 +435,9 @@ def deliver_feedback(task):
     if (
         row is None
         or row["phone"] != task["recipient"]
-        or row["status"] not in ("completed", "failed")
+        or row["status"] not in (
+            "completed", "failed", "expired"
+        )
         or row["feedback_status"] != "processing"
     ):
 
@@ -413,7 +477,15 @@ def deliver_next_feedback():
 
         return False
 
+    preparation_started = time.monotonic()
+
     prepared = prepare_personalised_feedback(task)
+
+    logger.info(
+        "Video %s feedback_preparation_seconds=%.3f",
+        task["attachment_id"],
+        time.monotonic() - preparation_started,
+    )
 
     if prepared is None:
 
@@ -421,7 +493,15 @@ def deliver_next_feedback():
 
         return True
 
+    delivery_started = time.monotonic()
+
     deliver_feedback(prepared)
+
+    logger.info(
+        "Video %s feedback_delivery_seconds=%.3f",
+        task["attachment_id"],
+        time.monotonic() - delivery_started,
+    )
 
     return True
 

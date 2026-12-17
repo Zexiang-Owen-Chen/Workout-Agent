@@ -4,6 +4,8 @@ from uuid import uuid4
 import httpx
 from dotenv import load_dotenv
 
+from message_formatting import format_message
+
 load_dotenv()
 
 LINQ_BASE_URL = "https://api.linqapp.com/api/partner/v3"
@@ -33,7 +35,7 @@ def send_message(
             "parts": [
                 {
                     "type": "text",
-                    "value": text,
+                    "value": format_message(text),
                 }
             ],
             "idempotency_key": idempotency_key or str(uuid4()),

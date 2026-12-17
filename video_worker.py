@@ -3,7 +3,12 @@ import tempfile
 import threading
 import time
 
-from video_download import download_video
+from video_download import (
+    download_video,
+    VideoDownloadError,
+)
+
+from video_failures import failure_message
 
 from video_feedback import (
     deliver_next_feedback,
@@ -32,21 +37,51 @@ RECOVERY_INTERVAL = 30.0
 
 def process_video(task):
 
+    started = time.monotonic()
+
     try:
 
         with tempfile.TemporaryDirectory(
             prefix="workout-video-"
         ) as directory:
 
+            download_started = time.monotonic()
+
             path = download_video(
                 task,
                 directory,
             )
 
+            logger.info(
+                "Video %s download_seconds=%.3f",
+                task["id"],
+                time.monotonic() - download_started,
+            )
+
+            analysis_started = time.monotonic()
+
             result = run_video_analysis(
                 path,
                 task["exercise_name"],
             )
+
+            logger.info(
+                "Video %s analysis_seconds=%.3f",
+                task["id"],
+                time.monotonic() - analysis_started,
+            )
+
+    except VideoDownloadError as error:
+
+        logger.warning(
+            "Video %s download failed: %s",
+            task["id"],
+            error.code,
+        )
+
+        result = failed_result(
+            failure_message(error.code)
+        )
 
     except Exception as error:
 
@@ -61,10 +96,23 @@ def process_video(task):
             "Please try sending a shorter, clearer clip."
         )
 
-    return complete_analysis(
+    persistence_started = time.monotonic()
+
+    completed = complete_analysis(
         task,
         result,
     )
+
+    logger.info(
+        "Video %s persistence_seconds=%.3f "
+        "processing_seconds=%.3f status=%s",
+        task["id"],
+        time.monotonic() - persistence_started,
+        time.monotonic() - started,
+        completed["status"],
+    )
+
+    return completed
 
 
 class VideoWorker:

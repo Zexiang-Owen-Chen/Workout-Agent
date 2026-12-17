@@ -8,6 +8,8 @@ import httpx
 
 from video_runner import MAX_VIDEO_BYTES
 
+from video_failures import failure_message
+
 
 DOWNLOAD_TIMEOUT = 45
 
@@ -19,7 +21,12 @@ CONTENT_EXTENSIONS = {
 
 
 class VideoDownloadError(RuntimeError):
-    pass
+
+    def __init__(self, message, code="download_failed"):
+
+        super().__init__(message)
+
+        self.code = code
 
 
 def validate_download_url(url):
@@ -68,7 +75,8 @@ def validate_download_url(url):
     if not valid:
 
         raise VideoDownloadError(
-            "Untrusted media source"
+            "Untrusted media source",
+            code="untrusted_source",
         )
 
     return url
@@ -89,7 +97,8 @@ def download_video(task, directory):
     if extension is None:
 
         raise VideoDownloadError(
-            "Unsupported media type"
+            "Unsupported media type",
+            code="unsupported_format",
         )
 
     path = Path(directory) / (
@@ -117,6 +126,15 @@ def download_video(task, directory):
                 },
             ) as response:
 
+                if response.status_code in (
+                    401, 403, 404, 410,
+                ):
+
+                    raise VideoDownloadError(
+                        "Media unavailable",
+                        code="media_unavailable",
+                    )
+
                 response.raise_for_status()
 
                 actual_type = (
@@ -133,7 +151,8 @@ def download_video(task, directory):
                 ):
 
                     raise VideoDownloadError(
-                        "Unexpected media type"
+                        "Unexpected media type",
+                        code="unsupported_format",
                     )
 
                 declared_size = response.headers.get(
@@ -144,10 +163,18 @@ def download_video(task, directory):
 
                     size = int(declared_size)
 
-                    if not 0 < size <= MAX_VIDEO_BYTES:
+                    if size <= 0:
 
                         raise VideoDownloadError(
-                            "Invalid media size"
+                            "Invalid media size",
+                            code="invalid_size",
+                        )
+
+                    if size > MAX_VIDEO_BYTES:
+
+                        raise VideoDownloadError(
+                            "Video exceeds size limit",
+                            code="file_too_large",
                         )
 
                 with path.open("xb") as file:
@@ -162,7 +189,8 @@ def download_video(task, directory):
                         ):
 
                             raise VideoDownloadError(
-                                "Download timed out"
+                                "Download timed out",
+                                code="download_timeout",
                             )
 
                         total += len(chunk)
@@ -170,7 +198,8 @@ def download_video(task, directory):
                         if total > MAX_VIDEO_BYTES:
 
                             raise VideoDownloadError(
-                                "Video exceeds size limit"
+                                "Video exceeds size limit",
+                                code="file_too_large",
                             )
 
                         file.write(chunk)
@@ -178,15 +207,32 @@ def download_video(task, directory):
         if total == 0:
 
             raise VideoDownloadError(
-                "Empty video"
+                "Empty video",
+                code="invalid_size",
             )
 
         return path
+
+    except VideoDownloadError:
+
+        path.unlink(missing_ok=True)
+
+        raise
+
+    except httpx.TimeoutException:
+
+        path.unlink(missing_ok=True)
+
+        raise VideoDownloadError(
+            failure_message("download_timeout"),
+            code="download_timeout",
+        ) from None
 
     except Exception:
 
         path.unlink(missing_ok=True)
 
         raise VideoDownloadError(
-            "Video download unsuccessful"
+            failure_message("download_failed"),
+            code="download_failed",
         ) from None
