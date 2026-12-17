@@ -4,6 +4,12 @@ import database
 import services
 import meal_operations
 
+from nutrition_validation import (
+    NUTRITION_FIELDS,
+    assess_nutrition,
+    validate_nutrition_estimate,
+)
+
 from resources import validate_fields
 
 from workout_operations import (
@@ -471,6 +477,8 @@ def record_meal(
             user["timezone"],
         )
 
+        nutrition = assess_nutrition(normalized)
+
         insertion = {
             "user_id": user_id,
             **normalized,
@@ -512,7 +520,8 @@ def record_meal(
         ).fetchone()
 
         return {
-            "record": dict(record)
+            "record": dict(record),
+            "nutrition_consistency": nutrition,
         }
 
     return run_operation(
@@ -583,6 +592,11 @@ def correct_meal(
             existing=dict(existing),
         )
 
+        nutrition = assess_nutrition({
+            **dict(existing),
+            **normalized,
+        })
+
         validate_fields(
             "meals",
             normalized,
@@ -618,7 +632,8 @@ def correct_meal(
         ).fetchone()
 
         return {
-            "record": dict(record)
+            "record": dict(record),
+            "nutrition_consistency": nutrition,
         }
 
     return run_operation(

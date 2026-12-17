@@ -10,7 +10,7 @@ from video_feedback import build_feedback
     [
         ("**Great work!**", "Great work!"),
         ("## Results", "Results"),
-        ("- First\n- Second", "? First\n? Second"),
+        ("- First\n- Second", "- First\n- Second"),
         ("__Recovery__", "Recovery"),
         ("3 * 5 = 15", "3 * 5 = 15"),
         ("????????", "????????"),
@@ -172,3 +172,50 @@ def test_coverage_before_sampling():
     assert result["scoring_coverage"] == 0.5
 
     assert len(result["reps"]) == 12
+
+
+
+@pytest.mark.parametrize(
+    "symbol",
+    ["-", "*", "+", "\u2022", "\u25cf", "\u25aa"],
+)
+def test_ascii_bullet_output(symbol):
+
+    assert format_message(
+        symbol + " First"
+    ) == "- First"
+
+
+def test_chinese_preserved():
+
+    text = "\u8bad\u7ec3\u8bb0\u5f55"
+
+    assert format_message(text) == text
+
+
+def test_multiplication_symbol_preserved():
+
+    text = "60 kg \u00d7 12"
+
+    assert format_message(text) == text
+
+
+def test_question_mark_preserved():
+
+    assert format_message(
+        "How are you?"
+    ) == "How are you?"
+
+
+def test_indented_bullet():
+
+    assert format_message(
+        "Results:\n  * First"
+    ) == "Results:\n  - First"
+
+
+def test_horizontal_rule_removed():
+
+    assert format_message(
+        "A\n***\nB"
+    ) == "A\n\nB"

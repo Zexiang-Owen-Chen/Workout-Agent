@@ -27,20 +27,20 @@ def format_message(text: str) -> str:
     )
 
     text = re.sub(
-        r"(?m)^([ \t]*)[-*+][ \t]+",
-        r"\1? ",
+        r"(?m)^[ \t]*[-*_]{3,}[ \t]*$",
+        "",
+        text,
+    )
+
+    text = re.sub(
+        r"(?m)^([ \t]*)[-*+\u2022\u25cf\u25aa][ \t]+",
+        r"\1- ",
         text,
     )
 
     text = re.sub(
         r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)",
         r"\1 (\2)",
-        text,
-    )
-
-    text = re.sub(
-        r"(?m)^[ \t]*[-*_]{3,}[ \t]*$",
-        "",
         text,
     )
 

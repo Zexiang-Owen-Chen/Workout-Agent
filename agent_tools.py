@@ -250,7 +250,18 @@ TOOL_DESCRIPTIONS = {
         "Never provide logged_at. The server controls it. "
         "Do not invent consumption times, portion sizes or "
         "nutritional values. Leave unsupported values unknown. "
-        "Never record planned or hypothetical meals."
+        "Never record planned or hypothetical meals. "
+        "For estimated nutrition, calculate approximate "
+        "energy using 4 kcal per gram of protein and carbs "
+        "and 9 kcal per gram of fat. Check consistency "
+        "before recording. Distinguish raw and cooked "
+        "weights when relevant. State important assumptions. "
+        "Preserve user-reported nutrition label values. "
+        "If the returned nutrition_consistency status is "
+        "inconsistent, review the evidence and correct "
+        "the existing record if the values were estimated. "
+        "Do not create another meal. Never silently change "
+        "explicitly reported label values."
     ),
 
     "correct_meal": (
@@ -258,7 +269,11 @@ TOOL_DESCRIPTIONS = {
         "record. Preserve unrelated fields. Correct the actual "
         "consumption date or timestamp when necessary. "
         "Never modify the original recording timestamp. "
-        "Do not create a duplicate meal for a correction."
+        "Do not create a duplicate meal for a correction. "
+        "Recheck the complete nutrition values after "
+        "correction. Preserve reported label values. "
+        "If estimates remain inconsistent, explain "
+        "the uncertainty rather than claiming precision."
     ),
 
     "get_completed_operations": (
