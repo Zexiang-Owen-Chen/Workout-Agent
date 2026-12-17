@@ -11,6 +11,13 @@ import database
 import services
 import agent_operations
 
+from agent_video_tools import (
+    VIDEO_TOOL_MODELS,
+    VIDEO_TOOL_DESCRIPTIONS,
+    VIDEO_TOOL_HANDLERS,
+    VIDEO_WRITE_TOOLS,
+)
+
 from agent_science_tools import (
     SCIENCE_TOOL_MODELS,
     SCIENCE_TOOL_DESCRIPTIONS,
@@ -404,6 +411,12 @@ TOOL_MODELS.update(
 TOOL_DESCRIPTIONS.update(
     SCIENCE_TOOL_DESCRIPTIONS
 )
+
+TOOL_MODELS.update(VIDEO_TOOL_MODELS)
+
+TOOL_DESCRIPTIONS.update(VIDEO_TOOL_DESCRIPTIONS)
+
+WRITE_TOOLS.update(VIDEO_WRITE_TOOLS)
 
 TOOLS = [
     build_tool_definition(name)
@@ -835,6 +848,8 @@ TOOL_HANDLERS.update(
 TOOL_HANDLERS.update(
     SCIENCE_TOOL_HANDLERS
 )
+
+TOOL_HANDLERS.update(VIDEO_TOOL_HANDLERS)
 
 NO_ARGUMENT_TOOLS = {
     "get_user_profile",

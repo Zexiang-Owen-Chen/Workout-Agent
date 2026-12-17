@@ -20,7 +20,7 @@ MAX_ATTACHMENTS_PER_MESSAGE = 3
 
 MAX_OUTSTANDING_VIDEOS = 5
 
-VIDEO_EXPIRY_HOURS = 24
+VIDEO_EXPIRY_HOURS = 0.5
 
 PROCESSING_TIMEOUT_MINUTES = 10
 
@@ -189,7 +189,8 @@ def validate_media_url(media_url):
         )
 
 
-def register_video(
+def register_video_in_transaction(
+    conn,
     user_id,
     message_id,
     attachment_index,
@@ -221,91 +222,111 @@ def register_video(
         now + timedelta(hours=VIDEO_EXPIRY_HOURS)
     )
 
+
+    verify_message(
+        conn,
+        user_id,
+        message_id,
+    )
+
+    existing = conn.execute(
+        """
+        SELECT *
+        FROM video_attachments
+        WHERE message_id = ?
+            AND attachment_index = ?
+        """,
+        (
+            message_id,
+            attachment_index,
+        ),
+    ).fetchone()
+
+    if existing is not None:
+
+        if existing["content_type"] != content_type:
+
+            raise services.ConflictError(
+                "Video attachment identity conflict"
+            )
+
+        return public_attachment(
+            dict(existing)
+        )
+
+    count = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM video_attachments
+        WHERE user_id = ?
+            AND status IN (
+                'awaiting_intent',
+                'pending',
+                'processing'
+            )
+            AND expires_at > ?
+        """,
+        (
+            user_id,
+            format_time(now),
+        ),
+    ).fetchone()[0]
+
+    if count >= MAX_OUTSTANDING_VIDEOS:
+
+        raise services.ConflictError(
+            "Too many outstanding videos"
+        )
+
+    cursor = conn.execute(
+        """
+        INSERT INTO video_attachments (
+            user_id,
+            message_id,
+            attachment_index,
+            media_url,
+            content_type,
+            expires_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            user_id,
+            message_id,
+            attachment_index,
+            media_url,
+            content_type,
+            expires_at,
+        ),
+    )
+
+    return public_attachment(
+        get_attachment(
+            conn,
+            user_id,
+            cursor.lastrowid,
+        )
+    )
+
+
+
+def register_video(
+    user_id,
+    message_id,
+    attachment_index,
+    media_url,
+    content_type,
+):
+
     with transaction() as conn:
 
-        verify_message(
+        return register_video_in_transaction(
             conn,
             user_id,
             message_id,
-        )
-
-        existing = conn.execute(
-            """
-            SELECT *
-            FROM video_attachments
-            WHERE message_id = ?
-                AND attachment_index = ?
-            """,
-            (
-                message_id,
-                attachment_index,
-            ),
-        ).fetchone()
-
-        if existing is not None:
-
-            if existing["content_type"] != content_type:
-
-                raise services.ConflictError(
-                    "Video attachment identity conflict"
-                )
-
-            return public_attachment(
-                dict(existing)
-            )
-
-        count = conn.execute(
-            """
-            SELECT COUNT(*)
-            FROM video_attachments
-            WHERE user_id = ?
-                AND status IN (
-                    'awaiting_intent',
-                    'pending',
-                    'processing'
-                )
-                AND expires_at > ?
-            """,
-            (
-                user_id,
-                format_time(now),
-            ),
-        ).fetchone()[0]
-
-        if count >= MAX_OUTSTANDING_VIDEOS:
-
-            raise services.ConflictError(
-                "Too many outstanding videos"
-            )
-
-        cursor = conn.execute(
-            """
-            INSERT INTO video_attachments (
-                user_id,
-                message_id,
-                attachment_index,
-                media_url,
-                content_type,
-                expires_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                user_id,
-                message_id,
-                attachment_index,
-                media_url,
-                content_type,
-                expires_at,
-            ),
-        )
-
-        return public_attachment(
-            get_attachment(
-                conn,
-                user_id,
-                cursor.lastrowid,
-            )
+            attachment_index,
+            media_url,
+            content_type,
         )
 
 

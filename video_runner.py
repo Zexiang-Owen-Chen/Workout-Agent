@@ -130,6 +130,12 @@ def validate_result(result):
             "Invalid analysis result"
         )
 
+    result = {
+        key: value
+        for key, value in result.items()
+        if key != "debug"
+    }
+
     status = result.get("status")
 
     if status not in ("done", "failed"):
@@ -168,11 +174,17 @@ def validate_result(result):
         1,
     )
 
-    score = validate_number(
-        result.get("overall_score"),
-        0,
-        100,
-    )
+    if "overall_score" not in result:
+
+        raise VideoAnalysisError(
+            "Missing overall score field"
+        )
+
+    score = result.get("overall_score")
+
+    if score is not None:
+
+        validate_number(score, 0, 100)
 
     rep_count = result.get("rep_count")
 
@@ -220,11 +232,19 @@ def validate_result(result):
 
         seen_numbers.add(number)
 
-        validate_number(
-            rep.get("score"),
-            0,
-            100,
-        )
+        if "score" not in rep:
+
+            raise VideoAnalysisError(
+                "Missing repetition score field"
+            )
+
+        if rep.get("score") is not None:
+
+            validate_number(
+                rep["score"],
+                0,
+                100,
+            )
 
         if not isinstance(rep.get("metrics"), dict):
 

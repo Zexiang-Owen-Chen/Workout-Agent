@@ -1153,3 +1153,19 @@ def test_reject_unauthorised_resource(environment):
     )
 
     assert result["ok"] is False
+EXPECTED_TOOLS.update({
+    "query_videos",
+    "analyse_video",
+    "get_video_analysis",
+    "cancel_video_analysis",
+})
+
+EXPECTED_WRITE_TOOLS.update({
+    "analyse_video",
+    "cancel_video_analysis",
+})
+
+EXPECTED_READ_TOOLS.update({
+    "query_videos",
+    "get_video_analysis",
+})

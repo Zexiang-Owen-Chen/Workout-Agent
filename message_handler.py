@@ -10,6 +10,12 @@ from schemas import normalize_phone
 from ai_agent import generate_reply
 from linq_client import send_message
 
+from video_database import initialise_video_schema
+
+from video_operations import (
+    register_video_in_transaction,
+)
+
 
 logger = logging.getLogger(__name__)
 
@@ -88,8 +94,11 @@ def get_or_create_user(phone: str) -> dict:
 def handle_incoming_message(
     sender: str,
     message_id: str,
-    text: str
+    text: str,
+    video_attachments=None,
 ) -> dict:
+
+    video_attachments = video_attachments or []
 
     if not isinstance(message_id, str):
         raise services.InvalidDataError(
@@ -195,6 +204,19 @@ def handle_incoming_message(
         )
 
         internal_id = cursor.lastrowid
+
+        if video_attachments:
+
+            initialise_video_schema(conn)
+
+            for attachment in video_attachments:
+
+                register_video_in_transaction(
+                    conn,
+                    user_id=user_id,
+                    message_id=internal_id,
+                    **attachment,
+                )
 
         conn.commit()
 
@@ -501,8 +523,10 @@ def claim_next_message() -> dict | None:
                             active.role = 'user'
                             OR (
                                 active.role = 'assistant'
-                                AND active.external_id LIKE
-                                    'linq:proactive:%'
+                                AND (
+                                    active.external_id LIKE 'linq:proactive:%'
+                                    OR active.external_id LIKE 'linq:video:%'
+                                )
                             )
                         )
                 )

@@ -1,4 +1,4 @@
-import json
+﻿import json
 
 from types import SimpleNamespace
 
@@ -210,7 +210,7 @@ def test_memory_tools_registered():
         "retract_memory",
     }.issubset(names)
 
-    assert len(names) == 26
+    assert len(names) == 30
 
 
 def test_memory_write_tools_registered():

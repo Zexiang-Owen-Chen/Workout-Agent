@@ -9,7 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 DB_NAME = os.environ.get("WORKOUT_DB_PATH", "workout.db")
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _NOW_UTC = "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
 
@@ -690,6 +690,9 @@ CREATE INDEX IF NOT EXISTS idx_proactive_deliveries_user
 
 def init_db():
 
+    from video_database import initialise_video_schema
+    from video_feedback import initialise_feedback_schema
+
     conn = get_connection()
 
     try:
@@ -742,6 +745,10 @@ def init_db():
             conn,
             SCHEMA_V4,
         )
+
+        initialise_video_schema(conn)
+
+        initialise_feedback_schema(conn)
 
         _install_validation_triggers(conn)
 

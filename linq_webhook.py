@@ -14,6 +14,11 @@ import services
 
 from message_handler import handle_incoming_message
 
+from video_ingress import (
+    extract_video_parts,
+    build_video_message,
+)
+
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +284,14 @@ async def receive_linq_webhook(request: Request):
         and isinstance(part.get("value"), str)
     ).strip()
 
+    attachments, rejected = extract_video_parts(parts)
+
+    text = build_video_message(
+        text,
+        attachments,
+        rejected,
+    )
+
     if not text:
 
         return {"status": "ignored"}
@@ -293,7 +306,8 @@ async def receive_linq_webhook(request: Request):
             handle_incoming_message,
             sender,
             message_id,
-            text
+            text,
+            *([attachments] if attachments else [])
         )
 
     except services.InvalidDataError:

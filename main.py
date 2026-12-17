@@ -26,6 +26,7 @@ from auth import require_service_auth, validate_auth_config
 from linq_webhook import router as linq_router
 from message_worker import MessageWorker
 from proactive_worker import ProactiveWorker
+from video_worker import VideoWorker
 
 from schemas import (
     WorkoutBatchCreate,
@@ -51,9 +52,20 @@ async def lifespan(app: FastAPI):
 
     app.state.proactive_worker = proactive_worker
 
+    video_worker = VideoWorker()
+
+    app.state.video_worker = video_worker
+
     worker.start()
 
     try:
+
+        if os.getenv(
+            "WORKOUT_VIDEO_ENABLED",
+            "false",
+        ).lower() == "true":
+
+            video_worker.start()
 
         if os.getenv(
             "WORKOUT_PROACTIVE_ENABLED",
@@ -69,14 +81,22 @@ async def lifespan(app: FastAPI):
         try:
 
             await run_in_threadpool(
-                proactive_worker.stop
+                video_worker.stop
             )
 
         finally:
 
-            await run_in_threadpool(
-                worker.stop
-            )
+            try:
+
+                await run_in_threadpool(
+                    proactive_worker.stop
+                )
+
+            finally:
+
+                await run_in_threadpool(
+                    worker.stop
+                )
 
 
 app = FastAPI(
