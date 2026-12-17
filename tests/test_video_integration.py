@@ -80,7 +80,7 @@ def test_video_only_message(enabled):
         {"size_bytes": -1},
         {"size_bytes": 0},
         {"size_bytes": True},
-        {"size_bytes": 100 * 1024 * 1024},
+        {"size_bytes": 100 * 1024 * 1024 + 1},
     ],
 )
 def test_reject_invalid_media(enabled, changes):

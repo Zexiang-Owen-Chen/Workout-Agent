@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 
-MAX_VIDEO_BYTES = 25 * 1024 * 1024
+MAX_VIDEO_BYTES = 100 * 1024 * 1024
 
 MAX_ANALYSIS_SECONDS = 120
 
