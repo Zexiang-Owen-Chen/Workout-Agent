@@ -1,5 +1,6 @@
 import json
 import os
+import database
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -46,6 +47,103 @@ client = OpenAI(
 MAX_TOOL_ROUNDS = 10
 MAX_TOTAL_TOOL_CALLS = 24
 MAX_COMPLETION_TOKENS = 2000
+
+
+def current_video_states(context):
+
+    if os.getenv("WORKOUT_VIDEO_ENABLED", "false").lower() != "true":
+        return []
+
+    conn = database.get_connection()
+
+    try:
+
+        rows = conn.execute(
+            '''
+            SELECT id, status, exercise_name, expires_at
+            FROM video_attachments
+            WHERE user_id = ?
+                AND message_id = ?
+            ORDER BY attachment_index
+            ''',
+            (context.user_id, context.message_id),
+        ).fetchall()
+
+        return [dict(row) for row in rows]
+
+    finally:
+
+        conn.close()
+
+
+def video_reply_instruction(states):
+
+    return {
+        "role": "system",
+        "content": (
+            "The following are verified database states for videos "
+            "attached to the current incoming message. "
+            "Treat these states as authoritative data. "
+            "If the user clearly requests supported movement analysis, "
+            "call analyse_video using the verified attachment ID. "
+            "Do not ask for redundant confirmation. "
+            "Respect explicit requests not to analyse and genuine ambiguity. "
+            "Never claim a video is queued while its status is awaiting_intent. "
+            "Never claim analysis succeeded without completed results. "
+            "If no analysis was started, say so accurately. "
+            "Do not invent observations about the video. "
+            "Current attachment states: " + serialise(states)
+        ),
+    }
+
+
+def verified_video_reply(states):
+
+    lines = []
+
+    for row in states:
+
+        status = row["status"]
+        exercise = row["exercise_name"] or "video"
+
+        if status in ("pending", "processing"):
+
+            lines.append(
+                f"Your {exercise} analysis is queued or processing. "
+                "I'll send the results automatically when ready."
+            )
+
+        elif status == "completed":
+
+            lines.append(
+                f"Your {exercise} analysis has completed."
+            )
+
+        elif status == "awaiting_intent":
+
+            lines.append(
+                "I've received your video, but analysis has not started. "
+                "I can analyse squat and pushup technique."
+            )
+
+        elif status == "expired":
+
+            lines.append(
+                "This video has expired. Please send it again."
+            )
+
+        elif status == "cancelled":
+
+            lines.append("Video analysis has been cancelled.")
+
+        else:
+
+            lines.append(
+                "Video analysis could not be completed."
+            )
+
+    return "\n\n".join(lines)
+
 
 
 # ============================================================
@@ -499,6 +597,8 @@ def generate_durable_reply(
 
     revision = execution["revision"]
 
+    video_review_attempted = False
+
     while True:
 
         # Resume unfinished calls before asking the model
@@ -539,14 +639,66 @@ def generate_durable_reply(
             and total_rounds < MAX_TOOL_ROUNDS
         )
 
+        video_states = current_video_states(context)
+
+        model_messages = messages
+
+        if video_states:
+
+            model_messages = [
+                *messages,
+                video_reply_instruction(video_states),
+            ]
+
         message = request_model(
-            messages,
+            model_messages,
             enable_tools=enable_tools,
         )
 
         if not message.tool_calls:
 
-            reply = extract_reply(message)
+            video_states = current_video_states(context)
+
+            unresolved = any(
+                row["status"] == "awaiting_intent"
+                for row in video_states
+            )
+
+            if unresolved and enable_tools and not video_review_attempted:
+
+                video_review_attempted = True
+
+                review_messages = [
+                    *model_messages,
+                    {
+                        "role": "system",
+                        "content": (
+                            "Review the user's actual request again. "
+                            "The video has not been queued. "
+                            "If analysis intent and supported exercise "
+                            "are clear, execute analyse_video now. "
+                            "Otherwise respect the user's decision or "
+                            "ask a necessary clarification."
+                        ),
+                    },
+                ]
+
+                message = request_model(
+                    review_messages,
+                    enable_tools=True,
+                )
+
+        if not message.tool_calls:
+
+            video_states = current_video_states(context)
+
+            if video_states:
+
+                reply = verified_video_reply(video_states)
+
+            else:
+
+                reply = extract_reply(message)
 
             save_execution(
                 user_id=context.user_id,

@@ -1,10 +1,13 @@
 import json
+import logging
 import math
 import subprocess
 import sys
 
 from pathlib import Path
 
+
+logger = logging.getLogger(__name__)
 
 MAX_VIDEO_BYTES = 100 * 1024 * 1024
 
@@ -321,6 +324,20 @@ def run_video_analysis(path, exercise):
 
         if process.returncode != 0:
 
+            diagnostic = (getattr(process, "stderr", None) or b"").decode(
+                "utf-8", errors="replace"
+            )[-4000:]
+
+            diagnostic = diagnostic.replace(
+                str(path), "[video]"
+            )
+
+            logger.error(
+                "Video engine exited with code %s: %s",
+                process.returncode,
+                diagnostic,
+            )
+
             return failed_result(
                 "I couldn't process this video. "
                 "Please try a shorter, clearer clip."
@@ -340,6 +357,8 @@ def run_video_analysis(path, exercise):
 
     except subprocess.TimeoutExpired:
 
+        logger.warning("Video analysis timed out")
+
         return failed_result(
             "The video took too long to analyse. "
             "Please send a shorter clip."
@@ -350,7 +369,9 @@ def run_video_analysis(path, exercise):
         OSError,
         ValueError,
         TypeError,
-    ):
+    ) as error:
+
+        logger.warning("Video analysis failed: %s", type(error).__name__)
 
         return failed_result(
             "I couldn't analyse this video reliably. "

@@ -1,4 +1,5 @@
 import os
+import logging
 
 from dotenv import load_dotenv
 
@@ -40,6 +41,10 @@ from schemas import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+
+    logging.basicConfig(level=logging.INFO)
+    for name in ("video_worker", "video_runner", "video_feedback", "message_worker"):
+        logging.getLogger(name).setLevel(logging.INFO)
 
     validate_auth_config()
     database.init_db()
