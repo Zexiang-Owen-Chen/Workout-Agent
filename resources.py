@@ -30,9 +30,19 @@ WRITABLE_FIELDS = {
         "fatigue", "recovery", "notes"
     },
     "meals": {
-        "user_id", "logged_at", "description",
-        "calories", "protein", "carbs", "fat",
-        "source", "image_url", "confidence"
+    "user_id",
+    "logged_at",
+    "consumed_date",
+    "consumed_at",
+    "date_basis",
+    "description",
+    "calories",
+    "protein",
+    "carbs",
+    "fat",
+    "source",
+    "image_url",
+    "confidence"
     },
     "exercises": {
         "name"

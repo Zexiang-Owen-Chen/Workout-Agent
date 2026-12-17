@@ -7,6 +7,7 @@ from pydantic import ValidationError
 import crud
 import database
 import workout_operations
+import meal_operations
 
 from resources import resolve_resource, validate_fields
 
@@ -15,7 +16,7 @@ from schemas import (
     UPDATE_SCHEMAS,
     RecordFilters,
     normalize_phone,
-    validate_date
+    validate_date,
 )
 
 
@@ -55,6 +56,7 @@ def check_resource(resource: str) -> None:
 
 
 def check_user(user_id: int) -> None:
+
     if type(user_id) is not int or user_id <= 0:
         raise InvalidDataError("Invalid user ID")
 
@@ -63,9 +65,11 @@ def check_user(user_id: int) -> None:
 
 
 def format_validation_error(error: ValidationError) -> str:
+
     details = []
 
     for item in error.errors():
+
         field = ".".join(
             str(part) for part in item["loc"]
         )
@@ -80,35 +84,42 @@ def format_validation_error(error: ValidationError) -> str:
 def validate_payload(
     resource: str,
     data: dict,
-    update: bool = False
+    update: bool = False,
 ) -> dict:
 
     check_resource(resource)
 
     schemas = UPDATE_SCHEMAS if update else CREATE_SCHEMAS
+
     schema = schemas[resource]
 
     try:
+
         model = schema.model_validate(data)
 
         return model.model_dump(exclude_unset=True)
 
     except ValidationError as error:
+
         raise InvalidDataError(
             format_validation_error(error)
         ) from None
 
 
 def translate_integrity_error(
-    error: sqlite3.IntegrityError
+    error: sqlite3.IntegrityError,
 ) -> ServiceError:
 
     message = str(error)
 
     if "UNIQUE constraint failed" in message:
-        return ConflictError("Record already exists")
+
+        return ConflictError(
+            "Record already exists"
+        )
 
     if "FOREIGN KEY constraint failed" in message:
+
         return ConflictError(
             "Invalid or referenced related record"
         )
@@ -118,35 +129,43 @@ def translate_integrity_error(
     )
 
 
-def translate_workout_error(error: Exception) -> ServiceError:
+def translate_workout_error(
+    error: Exception,
+) -> ServiceError:
 
     if isinstance(
         error,
-        workout_operations.WorkoutNotFoundError
+        workout_operations.WorkoutNotFoundError,
     ):
+
         return NotFoundError(str(error))
 
     if isinstance(
         error,
-        workout_operations.WorkoutConflictError
+        workout_operations.WorkoutConflictError,
     ):
+
         return ConflictError(str(error))
 
     if isinstance(error, ValidationError):
+
         return InvalidDataError(
             format_validation_error(error)
         )
 
     if isinstance(
         error,
-        workout_operations.WorkoutValidationError
+        workout_operations.WorkoutValidationError,
     ):
+
         return InvalidDataError(str(error))
 
     if isinstance(error, sqlite3.IntegrityError):
+
         return translate_integrity_error(error)
 
     if isinstance(error, ValueError):
+
         return InvalidDataError(str(error))
 
     return ServiceError("Workout operation failed")
@@ -157,25 +176,38 @@ def translate_workout_error(error: Exception) -> ServiceError:
 # ============================================================
 
 def register_user(data: dict) -> dict:
-    payload = validate_payload("users", data)
+
+    payload = validate_payload(
+        "users",
+        data,
+    )
 
     try:
-        return crud.create_record("users", payload)
+
+        return crud.create_record(
+            "users",
+            payload,
+        )
 
     except sqlite3.IntegrityError as error:
-        raise translate_integrity_error(error) from None
+
+        raise translate_integrity_error(
+            error
+        ) from None
 
 
 def get_user_profile(user_id: int) -> dict:
+
     check_user(user_id)
 
     record = crud.get_owned_record(
         "users",
         user_id,
-        user_id
+        user_id,
     )
 
     if record is None:
+
         raise NotFoundError("User not found")
 
     return record
@@ -183,14 +215,14 @@ def get_user_profile(user_id: int) -> dict:
 
 def update_user_profile(
     user_id: int,
-    data: dict
+    data: dict,
 ) -> dict:
 
     return update_user_record(
         "users",
         user_id,
         user_id,
-        data
+        data,
     )
 
 
@@ -201,19 +233,21 @@ def update_user_profile(
 def get_user_record(
     resource: str,
     record_id: int,
-    user_id: int
+    user_id: int,
 ) -> dict:
 
     check_resource(resource)
+
     check_user(user_id)
 
     record = crud.get_owned_record(
         resource,
         record_id,
-        user_id
+        user_id,
     )
 
     if record is None:
+
         raise NotFoundError("Record not found")
 
     return record
@@ -224,28 +258,34 @@ def list_user_records(
     user_id: int,
     limit: int = 100,
     offset: int = 0,
-    filters: RecordFilters | dict | None = None
+    filters: RecordFilters | dict | None = None,
 ) -> list[dict]:
 
     check_resource(resource)
+
     check_user(user_id)
 
     try:
+
         return crud.list_owned_records(
             resource,
             user_id,
             limit,
             offset,
-            filters
+            filters,
         )
 
     except ValidationError as error:
+
         raise InvalidDataError(
             format_validation_error(error)
         ) from None
 
     except ValueError as error:
-        raise InvalidDataError(str(error)) from None
+
+        raise InvalidDataError(
+            str(error)
+        ) from None
 
 
 # ============================================================
@@ -255,77 +295,119 @@ def list_user_records(
 def create_user_record(
     resource: str,
     user_id: int,
-    data: dict
+    data: dict,
 ) -> dict:
 
     check_resource(resource)
+
     check_user(user_id)
 
     if resource in {"users", "exercises"}:
+
         raise PermissionDeniedError(
             "Resource requires a dedicated creation operation"
         )
 
-    payload = validate_payload(resource, data)
+    payload = validate_payload(
+        resource,
+        data,
+    )
 
     if resource in crud.DIRECT_USER_RESOURCES:
+
         payload["user_id"] = user_id
 
-    validate_fields(resource, payload)
+    validate_fields(
+        resource,
+        payload,
+    )
 
     table = resolve_resource(resource)
+
     conn = database.get_connection()
 
     try:
+
         conn.execute("BEGIN IMMEDIATE")
 
         user = conn.execute(
-            "SELECT id, timezone FROM users WHERE id = ?",
+            """
+            SELECT id, timezone
+            FROM users
+            WHERE id = ?
+            """,
             (user_id,)
         ).fetchone()
 
         if user is None:
+
             raise NotFoundError("User not found")
 
+        if resource == "meals":
+
+            payload = meal_operations.normalize_meal_data(
+                payload,
+                user["timezone"],
+            )
+
         if resource == "workout_sessions":
+
             payload = workout_operations.normalize_session_data(
                 payload,
-                user["timezone"]
+                user["timezone"],
             )
 
         if resource == "workout_sets":
+
             session = conn.execute(
                 """
-                SELECT id FROM workout_sessions
+                SELECT id
+                FROM workout_sessions
                 WHERE id = ? AND user_id = ?
                 """,
-                (payload["session_id"], user_id)
+                (
+                    payload["session_id"],
+                    user_id,
+                )
             ).fetchone()
 
             if session is None:
+
                 raise NotFoundError(
                     "Workout session not found"
                 )
 
-        validate_fields(resource, payload)
+        validate_fields(
+            resource,
+            payload,
+        )
 
-        columns = ", ".join(payload.keys())
+        columns = ", ".join(
+            payload.keys()
+        )
+
         placeholders = ", ".join(
             ["?"] * len(payload)
         )
 
-        values = tuple(payload.values())
+        values = tuple(
+            payload.values()
+        )
 
         cursor = conn.execute(
             f"""
             INSERT INTO {table} ({columns})
             VALUES ({placeholders})
             """,
-            values
+            values,
         )
 
         row = conn.execute(
-            f"SELECT * FROM {table} WHERE id = ?",
+            f"""
+            SELECT *
+            FROM {table}
+            WHERE id = ?
+            """,
             (cursor.lastrowid,)
         ).fetchone()
 
@@ -336,25 +418,37 @@ def create_user_record(
         return result
 
     except sqlite3.IntegrityError as error:
+
         conn.rollback()
 
-        raise translate_integrity_error(error) from None
+        raise translate_integrity_error(
+            error
+        ) from None
 
     except workout_operations.WorkoutOperationError as error:
+
         conn.rollback()
 
-        raise translate_workout_error(error) from None
+        raise translate_workout_error(
+            error
+        ) from None
 
     except ValueError as error:
+
         conn.rollback()
 
-        raise InvalidDataError(str(error)) from None
+        raise InvalidDataError(
+            str(error)
+        ) from None
 
     except Exception:
+
         conn.rollback()
+
         raise
 
     finally:
+
         conn.close()
 
 
@@ -366,13 +460,15 @@ def update_user_record(
     resource: str,
     record_id: int,
     user_id: int,
-    data: dict
+    data: dict,
 ) -> dict:
 
     check_resource(resource)
+
     check_user(user_id)
 
     if resource in {"exercises", "messages"}:
+
         raise PermissionDeniedError(
             "Resource cannot be updated through this operation"
         )
@@ -380,29 +476,37 @@ def update_user_record(
     payload = validate_payload(
         resource,
         data,
-        update=True
+        update=True,
     )
 
     if not payload:
-        raise InvalidDataError("No changes provided")
+
+        raise InvalidDataError(
+            "No changes provided"
+        )
 
     if {"user_id", "session_id"} & set(payload):
+
         raise InvalidDataError(
             "Record ownership cannot be changed"
         )
 
     table = resolve_resource(resource)
 
-    validate_fields(resource, payload)
+    validate_fields(
+        resource,
+        payload,
+    )
 
     scope, params = crud.build_scope(
         resource,
-        user_id
+        user_id,
     )
 
     conn = database.get_connection()
 
     try:
+
         conn.execute("BEGIN IMMEDIATE")
 
         existing = conn.execute(
@@ -411,13 +515,19 @@ def update_user_record(
             FROM {table}
             WHERE id = ? AND ({scope})
             """,
-            (record_id,) + params
+            (record_id,) + params,
         ).fetchone()
 
         if existing is None:
-            raise NotFoundError("Record not found")
 
-        if resource == "workout_sessions":
+            raise NotFoundError(
+                "Record not found"
+            )
+
+        if resource in {
+            "workout_sessions",
+            "meals",
+        }:
 
             user = conn.execute(
                 """
@@ -429,15 +539,35 @@ def update_user_record(
             ).fetchone()
 
             if user is None:
-                raise NotFoundError("User not found")
 
-            payload = workout_operations.normalize_session_data(
-                payload,
-                user["timezone"],
-                existing=dict(existing)
-            )
+                raise NotFoundError(
+                    "User not found"
+                )
 
-        validate_fields(resource, payload)
+            if resource == "workout_sessions":
+
+                payload = (
+                    workout_operations.normalize_session_data(
+                        payload,
+                        user["timezone"],
+                        existing=dict(existing),
+                    )
+                )
+
+            elif resource == "meals":
+
+                payload = (
+                    meal_operations.normalize_meal_data(
+                        payload,
+                        user["timezone"],
+                        existing=dict(existing),
+                    )
+                )
+
+        validate_fields(
+            resource,
+            payload,
+        )
 
         assignments = ", ".join(
             f"{field} = ?"
@@ -452,7 +582,7 @@ def update_user_record(
             """,
             tuple(payload.values())
             + (record_id,)
-            + params
+            + params,
         )
 
         row = conn.execute(
@@ -461,7 +591,7 @@ def update_user_record(
             FROM {table}
             WHERE id = ? AND ({scope})
             """,
-            (record_id,) + params
+            (record_id,) + params,
         ).fetchone()
 
         result = dict(row)
@@ -471,25 +601,37 @@ def update_user_record(
         return result
 
     except sqlite3.IntegrityError as error:
+
         conn.rollback()
 
-        raise translate_integrity_error(error) from None
+        raise translate_integrity_error(
+            error
+        ) from None
 
     except workout_operations.WorkoutOperationError as error:
+
         conn.rollback()
 
-        raise translate_workout_error(error) from None
+        raise translate_workout_error(
+            error
+        ) from None
 
     except ValueError as error:
+
         conn.rollback()
 
-        raise InvalidDataError(str(error)) from None
+        raise InvalidDataError(
+            str(error)
+        ) from None
 
     except Exception:
+
         conn.rollback()
+
         raise
 
     finally:
+
         conn.close()
 
 
@@ -500,35 +642,48 @@ def update_user_record(
 def delete_user_record(
     resource: str,
     record_id: int,
-    user_id: int
+    user_id: int,
 ) -> dict:
 
     check_resource(resource)
+
     check_user(user_id)
 
-    if resource in {"users", "exercises", "messages"}:
+    if resource in {
+        "users",
+        "exercises",
+        "messages",
+    }:
+
         raise PermissionDeniedError(
             "Resource cannot be deleted through this operation"
         )
 
     try:
+
         deleted = crud.delete_owned_record(
             resource,
             record_id,
-            user_id
+            user_id,
         )
 
         if not deleted:
-            raise NotFoundError("Record not found")
+
+            raise NotFoundError(
+                "Record not found"
+            )
 
         return {
             "deleted": True,
             "resource": resource,
-            "id": record_id
+            "id": record_id,
         }
 
     except sqlite3.IntegrityError as error:
-        raise translate_integrity_error(error) from None
+
+        raise translate_integrity_error(
+            error
+        ) from None
 
 
 # ============================================================
@@ -539,12 +694,13 @@ def get_or_create_exercise(name: str) -> dict:
 
     payload = validate_payload(
         "exercises",
-        {"name": name}
+        {"name": name},
     )
 
     conn = database.get_connection()
 
     try:
+
         conn.execute("BEGIN IMMEDIATE")
 
         conn.execute(
@@ -558,7 +714,8 @@ def get_or_create_exercise(name: str) -> dict:
 
         row = conn.execute(
             """
-            SELECT * FROM exercises
+            SELECT *
+            FROM exercises
             WHERE name = ? COLLATE NOCASE
             """,
             (payload["name"],)
@@ -571,15 +728,21 @@ def get_or_create_exercise(name: str) -> dict:
         return result
 
     except sqlite3.IntegrityError as error:
+
         conn.rollback()
 
-        raise translate_integrity_error(error) from None
+        raise translate_integrity_error(
+            error
+        ) from None
 
     except Exception:
+
         conn.rollback()
+
         raise
 
     finally:
+
         conn.close()
 
 
@@ -587,28 +750,47 @@ def get_or_create_exercise(name: str) -> dict:
 # User identity lookup
 # ============================================================
 
-def find_user_by_phone(phone: str) -> dict | None:
+def find_user_by_phone(
+    phone: str,
+) -> dict | None:
 
     if not isinstance(phone, str) or not phone.strip():
-        raise InvalidDataError("Invalid phone number")
+
+        raise InvalidDataError(
+            "Invalid phone number"
+        )
 
     try:
+
         phone = normalize_phone(phone)
 
     except ValueError as error:
-        raise InvalidDataError(str(error)) from None
+
+        raise InvalidDataError(
+            str(error)
+        ) from None
 
     conn = database.get_connection()
 
     try:
+
         row = conn.execute(
-            "SELECT * FROM users WHERE phone = ?",
+            """
+            SELECT *
+            FROM users
+            WHERE phone = ?
+            """,
             (phone,)
         ).fetchone()
 
-        return dict(row) if row is not None else None
+        return (
+            dict(row)
+            if row is not None
+            else None
+        )
 
     finally:
+
         conn.close()
 
 
@@ -618,12 +800,13 @@ def find_user_by_phone(phone: str) -> dict | None:
 
 def get_conversation_history(
     user_id: int,
-    limit: int = 50
+    limit: int = 50,
 ) -> list[dict]:
 
     check_user(user_id)
 
     if type(limit) is not int or not 1 <= limit <= 100:
+
         raise InvalidDataError(
             "Limit must be between 1 and 100"
         )
@@ -631,19 +814,28 @@ def get_conversation_history(
     conn = database.get_connection()
 
     try:
+
         rows = conn.execute(
             """
-            SELECT * FROM messages
+            SELECT *
+            FROM messages
             WHERE user_id = ?
             ORDER BY id DESC
             LIMIT ?
             """,
-            (user_id, limit)
+            (
+                user_id,
+                limit,
+            )
         ).fetchall()
 
-        return [dict(row) for row in reversed(rows)]
+        return [
+            dict(row)
+            for row in reversed(rows)
+        ]
 
     finally:
+
         conn.close()
 
 
@@ -653,53 +845,62 @@ def get_conversation_history(
 
 def create_workout_batch(
     user_id: int,
-    data: dict
+    data: dict,
 ) -> dict:
 
     check_user(user_id)
 
     try:
+
         return workout_operations.create_workout_batch(
             user_id,
-            data
+            data,
         )
 
     except (
         ValidationError,
         sqlite3.IntegrityError,
         workout_operations.WorkoutOperationError,
-        ValueError
+        ValueError,
     ) as error:
 
-        raise translate_workout_error(error) from None
+        raise translate_workout_error(
+            error
+        ) from None
 
 
 def correct_workout_batch(
     user_id: int,
     session_id: int,
-    data: dict
+    data: dict,
 ) -> dict:
 
     check_user(user_id)
 
     if type(session_id) is not int or session_id <= 0:
-        raise InvalidDataError("Invalid session ID")
+
+        raise InvalidDataError(
+            "Invalid session ID"
+        )
 
     try:
+
         return workout_operations.correct_workout_batch(
             user_id,
             session_id,
-            data
+            data,
         )
 
     except (
         ValidationError,
         sqlite3.IntegrityError,
         workout_operations.WorkoutOperationError,
-        ValueError
+        ValueError,
     ) as error:
 
-        raise translate_workout_error(error) from None
+        raise translate_workout_error(
+            error
+        ) from None
 
 
 # ============================================================
@@ -708,32 +909,48 @@ def correct_workout_batch(
 
 def get_daily_summary(
     user_id: int,
-    date: str
+    date: str,
 ) -> dict:
 
     check_user(user_id)
 
     try:
+
         if not isinstance(date, str):
-            raise ValueError("Invalid date")
+
+            raise ValueError(
+                "Invalid date"
+            )
 
         if Date.fromisoformat(date).isoformat() != date:
-            raise ValueError("Date must use YYYY-MM-DD")
+
+            raise ValueError(
+                "Date must use YYYY-MM-DD"
+            )
 
         validate_date(date)
 
     except ValueError as error:
-        raise InvalidDataError(str(error)) from None
+
+        raise InvalidDataError(
+            str(error)
+        ) from None
 
     conn = database.get_connection()
 
     try:
-        # Read all related records from one consistent snapshot.
+
+        # Read all records from one consistent snapshot.
+
         conn.execute("BEGIN")
 
         user = conn.execute(
             """
-            SELECT id, timezone, goal, onboarding_step
+            SELECT
+                id,
+                timezone,
+                goal,
+                onboarding_step
             FROM users
             WHERE id = ?
             """,
@@ -741,18 +958,10 @@ def get_daily_summary(
         ).fetchone()
 
         if user is None:
-            raise NotFoundError("User not found")
 
-        start_utc = crud.local_date_boundary(
-            date,
-            user["timezone"]
-        )
-
-        end_utc = crud.local_date_boundary(
-            date,
-            user["timezone"],
-            next_day=True
-        )
+            raise NotFoundError(
+                "User not found"
+            )
 
         # ----------------------------------------------------
         # Body metrics
@@ -764,7 +973,10 @@ def get_daily_summary(
             FROM body_metrics
             WHERE user_id = ? AND date = ?
             """,
-            (user_id, date)
+            (
+                user_id,
+                date,
+            )
         ).fetchone()
 
         # ----------------------------------------------------
@@ -777,11 +989,14 @@ def get_daily_summary(
             FROM daily_status
             WHERE user_id = ? AND date = ?
             """,
-            (user_id, date)
+            (
+                user_id,
+                date,
+            )
         ).fetchone()
 
         # ----------------------------------------------------
-        # Nutrition
+        # Nutrition by actual consumption date
         # ----------------------------------------------------
 
         nutrition = conn.execute(
@@ -804,13 +1019,11 @@ def get_daily_summary(
             FROM meals
 
             WHERE user_id = ?
-                AND logged_at >= ?
-                AND logged_at < ?
+                AND consumed_date = ?
             """,
             (
                 user_id,
-                start_utc,
-                end_utc
+                date,
             )
         ).fetchone()
 
@@ -819,14 +1032,15 @@ def get_daily_summary(
             SELECT *
             FROM meals
             WHERE user_id = ?
-                AND logged_at >= ?
-                AND logged_at < ?
-            ORDER BY logged_at ASC, id ASC
+                AND consumed_date = ?
+            ORDER BY
+                consumed_at IS NULL ASC,
+                consumed_at ASC,
+                id ASC
             """,
             (
                 user_id,
-                start_utc,
-                end_utc
+                date,
             )
         ).fetchall()
 
@@ -841,16 +1055,22 @@ def get_daily_summary(
             WHERE user_id = ? AND date = ?
             ORDER BY started_at ASC, id ASC
             """,
-            (user_id, date)
+            (
+                user_id,
+                date,
+            )
         ).fetchall()
 
         sessions = []
 
         total_sets = 0
+
         total_logged_reps = 0
+
         known_rep_sets = 0
 
         total_logged_volume = 0.0
+
         known_volume_sets = 0
 
         exercise_summaries = {}
@@ -868,12 +1088,17 @@ def get_daily_summary(
                 JOIN exercises AS e
                     ON e.id = ws.exercise_id
                 WHERE ws.session_id = ?
-                ORDER BY ws.set_number ASC, ws.id ASC
+                ORDER BY
+                    ws.set_number ASC,
+                    ws.id ASC
                 """,
                 (session["id"],)
             ).fetchall()
 
-            sets = [dict(row) for row in set_rows]
+            sets = [
+                dict(row)
+                for row in set_rows
+            ]
 
             session["sets"] = sets
 
@@ -886,6 +1111,7 @@ def get_daily_summary(
                 exercise_id = item["exercise_id"]
 
                 if exercise_id not in exercise_summaries:
+
                     exercise_summaries[exercise_id] = {
                         "exercise_id": exercise_id,
                         "exercise_name": item["exercise_name"],
@@ -894,28 +1120,40 @@ def get_daily_summary(
                         "known_rep_sets": 0,
                         "logged_volume_kg": 0.0,
                         "known_volume_sets": 0,
-                        "max_weight_kg": None
+                        "max_weight_kg": None,
                     }
 
-                exercise = exercise_summaries[exercise_id]
+                exercise = exercise_summaries[
+                    exercise_id
+                ]
 
                 exercise["set_count"] += 1
 
                 reps = item["reps"]
+
                 weight = item["weight_kg"]
 
                 if reps is not None:
+
                     total_logged_reps += reps
+
                     known_rep_sets += 1
 
                     exercise["logged_reps"] += reps
+
                     exercise["known_rep_sets"] += 1
 
                 if weight is not None:
 
-                    previous_max = exercise["max_weight_kg"]
+                    previous_max = exercise[
+                        "max_weight_kg"
+                    ]
 
-                    if previous_max is None or weight > previous_max:
+                    if (
+                        previous_max is None
+                        or weight > previous_max
+                    ):
+
                         exercise["max_weight_kg"] = weight
 
                 if weight is not None and reps is not None:
@@ -923,23 +1161,28 @@ def get_daily_summary(
                     volume = weight * reps
 
                     total_logged_volume += volume
+
                     known_volume_sets += 1
 
                     exercise["logged_volume_kg"] += volume
+
                     exercise["known_volume_sets"] += 1
 
         for exercise in exercise_summaries.values():
 
             if exercise["known_rep_sets"] == 0:
+
                 exercise["logged_reps"] = None
 
             if exercise["known_volume_sets"] == 0:
+
                 exercise["logged_volume_kg"] = None
 
             else:
+
                 exercise["logged_volume_kg"] = round(
                     exercise["logged_volume_kg"],
-                    2
+                    2,
                 )
 
         # ----------------------------------------------------
@@ -948,9 +1191,13 @@ def get_daily_summary(
 
         result = {
             "user_id": user_id,
+
             "date": date,
+
             "timezone": user["timezone"],
+
             "goal": user["goal"],
+
             "onboarding_step": user["onboarding_step"],
 
             "body_metrics": (
@@ -966,18 +1213,22 @@ def get_daily_summary(
             ),
 
             "nutrition": {
+
                 "meal_count": nutrition["meal_count"],
 
                 "logged_calories": nutrition["calories"],
+
                 "logged_protein_g": nutrition["protein"],
+
                 "logged_carbs_g": nutrition["carbs"],
+
                 "logged_fat_g": nutrition["fat"],
 
                 "known_values": {
                     "calories": nutrition["calories_count"],
                     "protein": nutrition["protein_count"],
                     "carbs": nutrition["carbs_count"],
-                    "fat": nutrition["fat_count"]
+                    "fat": nutrition["fat_count"],
                 },
 
                 "average_confidence": (
@@ -987,11 +1238,13 @@ def get_daily_summary(
                 "meals": [
                     dict(row)
                     for row in meals
-                ]
+                ],
             },
 
             "workout": {
+
                 "session_count": len(sessions),
+
                 "set_count": total_sets,
 
                 "logged_reps": (
@@ -1014,8 +1267,8 @@ def get_daily_summary(
                     exercise_summaries.values()
                 ),
 
-                "sessions": sessions
-            }
+                "sessions": sessions,
+            },
         }
 
         conn.commit()
@@ -1023,8 +1276,11 @@ def get_daily_summary(
         return result
 
     except Exception:
+
         conn.rollback()
+
         raise
 
     finally:
+
         conn.close()

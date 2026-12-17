@@ -494,9 +494,17 @@ def claim_next_message() -> dict | None:
                     FROM messages AS active
 
                     WHERE active.user_id = m.user_id
-                        AND active.role = 'user'
                         AND active.channel = 'linq'
                         AND active.processing_status = 'processing'
+
+                        AND (
+                            active.role = 'user'
+                            OR (
+                                active.role = 'assistant'
+                                AND active.external_id LIKE
+                                    'linq:proactive:%'
+                            )
+                        )
                 )
 
             ORDER BY m.id ASC

@@ -9,7 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 DB_NAME = os.environ.get("WORKOUT_DB_PATH", "workout.db")
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4
 
 _NOW_UTC = "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
 
@@ -401,11 +401,299 @@ def _migrate_messages(conn):
                 ADD COLUMN {name} {definition}
             """)
 
+SCHEMA_V3 = f"""
+CREATE TABLE IF NOT EXISTS agent_executions (
+    message_id INTEGER PRIMARY KEY
+        REFERENCES messages(id) ON DELETE CASCADE,
+
+    transcript_json TEXT NOT NULL
+        CHECK (json_valid(transcript_json)),
+
+    final_reply TEXT,
+
+    revision INTEGER NOT NULL DEFAULT 0
+        CHECK (revision >= 0),
+
+    updated_at TEXT NOT NULL DEFAULT {_NOW_UTC}
+);
+
+CREATE TABLE IF NOT EXISTS user_memories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    user_id INTEGER NOT NULL
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    category TEXT NOT NULL CHECK (
+        category IN (
+            'training',
+            'nutrition',
+            'recovery',
+            'lifestyle',
+            'goals',
+            'preferences',
+            'communication',
+            'individual_response'
+        )
+    ),
+
+    memory_key TEXT NOT NULL,
+
+    content TEXT NOT NULL,
+
+    evidence_type TEXT NOT NULL CHECK (
+        evidence_type IN (
+            'user_reported',
+            'observed',
+            'inferred'
+        )
+    ),
+
+    confidence REAL CHECK (
+        confidence BETWEEN 0 AND 1
+    ),
+
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (
+            status IN (
+                'active',
+                'superseded',
+                'retracted'
+            )
+        ),
+
+    source_message_id INTEGER
+        REFERENCES messages(id) ON DELETE SET NULL,
+
+    supersedes_id INTEGER
+        REFERENCES user_memories(id) ON DELETE SET NULL,
+
+    created_at TEXT NOT NULL DEFAULT {_NOW_UTC},
+
+    updated_at TEXT NOT NULL DEFAULT {_NOW_UTC},
+
+    CHECK (
+        evidence_type != 'inferred'
+        OR confidence IS NOT NULL
+    )
+);
+
+CREATE TABLE IF NOT EXISTS user_goals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    user_id INTEGER NOT NULL
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    description TEXT NOT NULL,
+
+    priority INTEGER CHECK (
+        priority BETWEEN 1 AND 10
+    ),
+
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (
+            status IN (
+                'active',
+                'paused',
+                'achieved',
+                'abandoned'
+            )
+        ),
+
+    target_json TEXT CHECK (
+        target_json IS NULL
+        OR json_valid(target_json)
+    ),
+
+    source_message_id INTEGER
+        REFERENCES messages(id) ON DELETE SET NULL,
+
+    created_at TEXT NOT NULL DEFAULT {_NOW_UTC},
+
+    updated_at TEXT NOT NULL DEFAULT {_NOW_UTC}
+);
+
+CREATE TABLE IF NOT EXISTS user_agent_preferences (
+    user_id INTEGER PRIMARY KEY
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    proactive_enabled INTEGER NOT NULL DEFAULT 0
+        CHECK (proactive_enabled IN (0, 1)),
+
+    nutrition_reminders_enabled INTEGER NOT NULL DEFAULT 0
+        CHECK (nutrition_reminders_enabled IN (0, 1)),
+
+    preferred_contact_time TEXT,
+
+    last_proactive_at TEXT,
+
+    session_time_prompt_count INTEGER NOT NULL DEFAULT 0
+        CHECK (
+            session_time_prompt_count BETWEEN 0 AND 2
+        ),
+
+    updated_at TEXT NOT NULL DEFAULT {_NOW_UTC}
+);
+"""
+
+
+INDEXES_V3 = """
+CREATE INDEX IF NOT EXISTS idx_meals_user_consumed_date
+    ON meals (user_id, consumed_date DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_user_memories_category
+    ON user_memories (
+        user_id,
+        status,
+        category,
+        updated_at DESC
+    );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_memories_active_key
+    ON user_memories (
+        user_id,
+        category,
+        memory_key
+    )
+    WHERE status = 'active';
+
+CREATE INDEX IF NOT EXISTS idx_user_goals_status
+    ON user_goals (
+        user_id,
+        status,
+        priority
+    );
+"""
+
+
+def _migrate_meals_v3(conn):
+
+    columns = _table_columns(conn, "meals")
+
+    additions = {
+        "consumed_date": "TEXT",
+
+        "consumed_at": "TEXT",
+
+        "date_basis": """
+            TEXT NOT NULL DEFAULT 'legacy_unknown'
+            CHECK (
+                date_basis IN (
+                    'user_reported',
+                    'context_resolved',
+                    'legacy_inferred',
+                    'legacy_unknown'
+                )
+            )
+        """,
+    }
+
+    for name, definition in additions.items():
+
+        if name not in columns:
+
+            conn.execute(f"""
+                ALTER TABLE meals
+                ADD COLUMN {name} {definition}
+            """)
+
+    rows = conn.execute("""
+        SELECT
+            m.id,
+            m.logged_at,
+            u.timezone
+        FROM meals AS m
+        JOIN users AS u
+            ON u.id = m.user_id
+        WHERE m.consumed_date IS NULL
+            AND m.date_basis = 'legacy_unknown'
+    """).fetchall()
+
+    for row in rows:
+
+        consumed_date = _local_date(
+            row["logged_at"],
+            row["timezone"],
+        )
+
+        if consumed_date is not None:
+
+            conn.execute("""
+                UPDATE meals
+                SET
+                    consumed_date = ?,
+                    date_basis = 'legacy_inferred'
+                WHERE id = ?
+            """, (
+                consumed_date,
+                row["id"],
+            ))
+
+
+def _migrate_v3(conn):
+
+    _migrate_meals_v3(conn)
+
+    _execute_statements(
+        conn,
+        SCHEMA_V3,
+    )
+
+    _execute_statements(
+        conn,
+        INDEXES_V3,
+    )
+
+
+SCHEMA_V4 = """
+CREATE TABLE IF NOT EXISTS proactive_schedule (
+    user_id INTEGER PRIMARY KEY
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    evaluation_token TEXT,
+
+    next_evaluation_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS proactive_deliveries (
+    message_id INTEGER PRIMARY KEY
+        REFERENCES messages(id) ON DELETE CASCADE,
+
+    user_id INTEGER NOT NULL
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    category TEXT NOT NULL CHECK (
+        category IN (
+            'general',
+            'training',
+            'recovery',
+            'nutrition',
+            'goal_progress',
+            'check_in'
+        )
+    ),
+
+    source_message_id INTEGER
+        REFERENCES messages(id) ON DELETE SET NULL,
+
+    recipient TEXT NOT NULL,
+
+    expires_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_proactive_schedule_due
+    ON proactive_schedule(next_evaluation_at);
+
+CREATE INDEX IF NOT EXISTS idx_proactive_deliveries_user
+    ON proactive_deliveries(user_id, message_id);
+"""
+
 
 def init_db():
+
     conn = get_connection()
 
     try:
+
         conn.execute("PRAGMA foreign_keys = OFF")
         conn.execute("BEGIN IMMEDIATE")
 
@@ -416,17 +704,45 @@ def init_db():
         ).fetchone()[0]
 
         if version > SCHEMA_VERSION:
+
             raise RuntimeError(
                 "Database schema is newer than this application."
             )
 
-        _execute_statements(conn, SCHEMA)
+        _execute_statements(
+            conn,
+            SCHEMA,
+        )
 
         if version < 2:
+
             _migrate_workout_sessions(conn)
             _migrate_messages(conn)
 
-        _execute_statements(conn, INDEXES)
+        if version < 3:
+
+            _migrate_v3(conn)
+
+        _execute_statements(
+            conn,
+            INDEXES,
+        )
+
+        _execute_statements(
+            conn,
+            SCHEMA_V3,
+        )
+
+        _execute_statements(
+            conn,
+            INDEXES_V3,
+        )
+
+        _execute_statements(
+            conn,
+            SCHEMA_V4,
+        )
+
         _install_validation_triggers(conn)
 
         violations = conn.execute(
@@ -434,6 +750,7 @@ def init_db():
         ).fetchall()
 
         if violations:
+
             raise RuntimeError(
                 f"Migration failed: {len(violations)} "
                 "foreign key violations."
@@ -446,14 +763,13 @@ def init_db():
         conn.commit()
 
     except Exception:
+
         conn.rollback()
+
         raise
 
     finally:
+
         conn.execute("PRAGMA foreign_keys = ON")
+
         conn.close()
-
-
-if __name__ == "__main__":
-    init_db()
-    print(f"Initialised {DB_NAME} (schema v{SCHEMA_VERSION})")

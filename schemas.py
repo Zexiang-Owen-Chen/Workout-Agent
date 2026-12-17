@@ -252,47 +252,189 @@ class DailyStatusUpdate(UpdateModel):
 # Meals
 # ============================================================
 
+MealDateBasis = Literal[
+    "user_reported",
+    "context_resolved",
+    "legacy_inferred",
+    "legacy_unknown",
+]
+
+
 class MealCreate(StrictModel):
-    logged_at: str
-    description: str | None = Field(default=None, max_length=5000)
-    calories: float | None = Field(default=None, ge=0, le=50000)
-    protein: float | None = Field(default=None, ge=0, le=5000)
-    carbs: float | None = Field(default=None, ge=0, le=5000)
-    fat: float | None = Field(default=None, ge=0, le=5000)
-    source: Literal["text", "photo", "manual"] = "text"
-    image_url: str | None = Field(default=None, max_length=2048)
-    confidence: float | None = Field(default=None, ge=0, le=1)
 
-    @field_validator("logged_at")
-    @classmethod
-    def check_timestamp(cls, value):
-        return validate_timestamp(value)
-
-
-class MealUpdate(UpdateModel):
     logged_at: str | None = None
-    description: str | None = Field(default=None, max_length=5000)
-    calories: float | None = Field(default=None, ge=0, le=50000)
-    protein: float | None = Field(default=None, ge=0, le=5000)
-    carbs: float | None = Field(default=None, ge=0, le=5000)
-    fat: float | None = Field(default=None, ge=0, le=5000)
-    source: Literal["text", "photo", "manual"] | None = None
-    image_url: str | None = Field(default=None, max_length=2048)
-    confidence: float | None = Field(default=None, ge=0, le=1)
 
-    @field_validator("logged_at")
+    consumed_date: str | None = None
+
+    consumed_at: str | None = None
+
+    date_basis: MealDateBasis | None = None
+
+    description: str | None = Field(
+        default=None,
+        max_length=5000
+    )
+
+    calories: float | None = Field(
+        default=None,
+        ge=0,
+        le=50000
+    )
+
+    protein: float | None = Field(
+        default=None,
+        ge=0,
+        le=5000
+    )
+
+    carbs: float | None = Field(
+        default=None,
+        ge=0,
+        le=5000
+    )
+
+    fat: float | None = Field(
+        default=None,
+        ge=0,
+        le=5000
+    )
+
+    source: Literal[
+        "text",
+        "photo",
+        "manual"
+    ] = "text"
+
+    image_url: str | None = Field(
+        default=None,
+        max_length=2048
+    )
+
+    confidence: float | None = Field(
+        default=None,
+        ge=0,
+        le=1
+    )
+
+    @field_validator("logged_at", "consumed_at")
     @classmethod
     def check_timestamp(cls, value):
+
         if value is not None:
             validate_timestamp(value)
 
         return value
 
+    @field_validator("consumed_date")
+    @classmethod
+    def check_consumed_date(cls, value):
+
+        if value is not None:
+            validate_date(value)
+
+        return value
+
     @model_validator(mode="after")
-    def check_required_fields(self):
-        self.reject_null_fields("logged_at", "source")
+    def check_meal_date(self):
+
+        if (
+            self.logged_at is None
+            and self.consumed_date is None
+            and self.consumed_at is None
+        ):
+
+            raise ValueError(
+                "A consumption date or timestamp is required"
+            )
+
         return self
 
+
+class MealUpdate(UpdateModel):
+
+    logged_at: str | None = None
+
+    consumed_date: str | None = None
+
+    consumed_at: str | None = None
+
+    date_basis: MealDateBasis | None = None
+
+    description: str | None = Field(
+        default=None,
+        max_length=5000
+    )
+
+    calories: float | None = Field(
+        default=None,
+        ge=0,
+        le=50000
+    )
+
+    protein: float | None = Field(
+        default=None,
+        ge=0,
+        le=5000
+    )
+
+    carbs: float | None = Field(
+        default=None,
+        ge=0,
+        le=5000
+    )
+
+    fat: float | None = Field(
+        default=None,
+        ge=0,
+        le=5000
+    )
+
+    source: Literal[
+        "text",
+        "photo",
+        "manual"
+    ] | None = None
+
+    image_url: str | None = Field(
+        default=None,
+        max_length=2048
+    )
+
+    confidence: float | None = Field(
+        default=None,
+        ge=0,
+        le=1
+    )
+
+    @field_validator("logged_at", "consumed_at")
+    @classmethod
+    def check_timestamp(cls, value):
+
+        if value is not None:
+            validate_timestamp(value)
+
+        return value
+
+    @field_validator("consumed_date")
+    @classmethod
+    def check_consumed_date(cls, value):
+
+        if value is not None:
+            validate_date(value)
+
+        return value
+
+    @model_validator(mode="after")
+    def check_required_fields(self):
+
+        self.reject_null_fields(
+            "logged_at",
+            "source",
+            "date_basis",
+            "consumed_date",
+        )
+
+        return self
 
 # ============================================================
 # Exercises

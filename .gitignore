@@ -228,3 +228,8 @@ workout_legacy.db*
 workout_backup_*.db*
 test_linq_send.py
 .vscode/
+
+# Video analysis runtime files
+models/
+video_tmp/
+

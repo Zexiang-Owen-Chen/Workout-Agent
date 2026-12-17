@@ -1,3 +1,5 @@
+import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -23,6 +25,7 @@ import services
 from auth import require_service_auth, validate_auth_config
 from linq_webhook import router as linq_router
 from message_worker import MessageWorker
+from proactive_worker import ProactiveWorker
 
 from schemas import (
     WorkoutBatchCreate,
@@ -44,13 +47,36 @@ async def lifespan(app: FastAPI):
 
     app.state.message_worker = worker
 
+    proactive_worker = ProactiveWorker()
+
+    app.state.proactive_worker = proactive_worker
+
     worker.start()
 
     try:
+
+        if os.getenv(
+            "WORKOUT_PROACTIVE_ENABLED",
+            "false",
+        ).lower() == "true":
+
+            proactive_worker.start()
+
         yield
 
     finally:
-        await run_in_threadpool(worker.stop)
+
+        try:
+
+            await run_in_threadpool(
+                proactive_worker.stop
+            )
+
+        finally:
+
+            await run_in_threadpool(
+                worker.stop
+            )
 
 
 app = FastAPI(
