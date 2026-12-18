@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workout Agent: your AI workout coach, one text away</title>
+<meta name="description" content="Text an AI workout coach on iMessage. Log workouts in plain English and send a squat or push-up video for form feedback. Built for Merry Shipmas 2026.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏋️</text></svg>">
+<style>
+:root{--bg:#0f1720;--card:#17212d;--text:#e9eef4;--muted:#9fb0c1;--accent:#3ddc97;--accent-ink:#06281a;--blue:#2f8cff;--line:#243242}
+@media (prefers-color-scheme:light){:root{--bg:#f6f8fa;--card:#fff;--text:#14202b;--muted:#566677;--accent:#14a36a;--accent-ink:#fff;--blue:#1b73e8;--line:#dde4ea}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:28px 20px 56px}
+h1{font-size:clamp(2rem,6vw,3rem);line-height:1.1;margin:.2em 0 .3em}
+h2{font-size:1.35rem;margin:2.2em 0 .6em}
+p{margin:.5em 0}.muted{color:var(--muted)}
+.badge{display:inline-block;font-size:.8rem;padding:.2em .7em;border:1px solid var(--line);border-radius:99px;color:var(--muted)}
+.cta{display:inline-block;background:var(--accent);color:var(--accent-ink);font-weight:700;text-decoration:none;padding:.85em 1.4em;border-radius:12px;margin:.8em .6em .4em 0}
+.number{font-size:1.6rem;font-weight:700;letter-spacing:.02em;margin:.4em 0}
+.steps{display:grid;gap:14px;padding:0;list-style:none;counter-reset:s}
+.steps li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px 16px 58px;position:relative;counter-increment:s}
+.steps li:before{content:counter(s);position:absolute;left:16px;top:14px;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;display:grid;place-items:center}
+.chat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.b{max-width:82%;padding:.55em .9em;border-radius:18px;font-size:.97rem}
+.me{align-self:flex-end;background:var(--blue);color:#fff;border-bottom-right-radius:5px}
+.ai{align-self:flex-start;background:var(--line);color:var(--text);border-bottom-left-radius:5px}
+ul.tight{padding-left:1.2em}ul.tight li{margin:.3em 0}
+video{width:100%;border-radius:14px;border:1px solid var(--line);background:#000}
+footer{margin-top:3em;font-size:.9rem;color:var(--muted);border-top:1px solid var(--line);padding-top:1.2em}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge">Merry Shipmas 2026 · Linq challenge · early version</span>
+  <h1>Your AI workout coach, one text away.</h1>
+  <p class="muted">No app and no sign-up. Text it what you did at the gym, or send a squat or push-up video and get feedback on your form.</p>
+
+  <div class="number" id="numberText">Text +1 (949) 418-3626</div>
+  <a class="cta" id="textBtn" href="sms:+19494183626?&body=Hey">Text it now (iMessage)</a>
+  <p class="muted">Works best from an iPhone with iMessage. On a computer, open Messages on your phone and send it to the number above.</p>
+
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li><strong>Say hi and tell it what you did.</strong><br><span class="muted">"Did 3x8 squats at 60kg, slept 6 hours." It records workouts, meals, sleep and recovery from normal sentences.</span></li>
+    <li><strong>Send a video of a set.</strong><br><span class="muted">Squats or push-ups, filmed from the side with your whole body in frame. It counts reps and checks things like depth and tempo.</span></li>
+    <li><strong>Get feedback that builds over time.</strong><br><span class="muted">It remembers your history, so advice gets more personal the more you use it.</span></li>
+  </ol>
+
+  <h2>What a chat looks like</h2>
+  <div class="chat" aria-label="Example conversation">
+    <div class="b me">did 3x8 squats at 60kg</div>
+    <div class="b ai">Logged: 3 sets of 8 squats at 60 kg. How hard did it feel, 1 to 10?</div>
+    <div class="b me">7. also slept 6 hours</div>
+    <div class="b ai">Noted both. Send a side-on video of your next set and I'll check your depth and tempo.</div>
+  </div>
+  <p class="muted" style="font-size:.85rem">Example conversation for illustration.</p>
+
+  <div id="demo" hidden>
+    <h2>Demo</h2>
+    <video id="demoVideo" controls playsinline preload="metadata"></video>
+  </div>
+
+  <h2>Good to know</h2>
+  <ul class="tight">
+    <li><strong>Filming tips:</strong> side view, head to feet in frame, phone at hip height about 2 to 3 metres away, kept still. Front-on videos can't be judged reliably, and it will ask you to re-film.</li>
+    <li><strong>Your videos:</strong> deleted after analysis. Only the numbers (reps, scores, issues) are kept so it can track your progress.</li>
+    <li><strong>Not medical advice.</strong> Form feedback comes from a single phone camera and is a guide, not a diagnosis. Stop if something hurts.</li>
+    <li><strong>It's an early hackathon build,</strong> so if something breaks, tell us. We read every note.</li>
+  </ul>
+
+  <footer>
+    Built by Rohan Singhvi and Owen Chen for Merry Shipmas 2026. Feedback welcome: <a id="mailLink" href="mailto:rohan.singhvi14@gmail.com?subject=Workout%20Agent%20feedback">send us a note</a>.
+  </footer>
+</div>
+<script>
+  // Edit these three values only.
+  const CONFIG = {
+    number: "+19494183626",              // E.164 format
+    display: "+1 (949) 418-3626",
+    demoVideoUrl: ""                     // e.g. "demo.mp4" (file next to this page); leave empty to hide the section
+  };
+  document.getElementById("textBtn").href = "sms:" + CONFIG.number + "?&body=Hey";
+  document.getElementById("numberText").textContent = "Text " + CONFIG.display;
+  if (CONFIG.demoVideoUrl) {
+    document.getElementById("demoVideo").src = CONFIG.demoVideoUrl;
+    document.getElementById("demo").hidden = false;
+  }
+</script>
+</body>
+</html>
