@@ -4,71 +4,179 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Workout Agent: your AI workout coach, one text away</title>
-<meta name="description" content="Text an AI workout coach on iMessage. Log workouts in plain English and send a squat or push-up video for form feedback. Built for Merry Shipmas 2026.">
+<meta name="description" content="Text an AI workout coach on iMessage. Log workouts in plain English and send a squat or push-up video for form feedback. No Apple device? Try it in your browser. Built for Merry Shipmas 2026.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏋️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#0f1720;--card:#17212d;--text:#e9eef4;--muted:#9fb0c1;--accent:#3ddc97;--accent-ink:#06281a;--blue:#2f8cff;--line:#243242}
-@media (prefers-color-scheme:light){:root{--bg:#f6f8fa;--card:#fff;--text:#14202b;--muted:#566677;--accent:#14a36a;--accent-ink:#fff;--blue:#1b73e8;--line:#dde4ea}}
+:root{
+  --bg:#edf0f4; --ink:#0d1b2a; --muted:#526173; --line:#d3dae3;
+  --surface:#ffffff; --bubble-ai:#e6eaf0; --blue:#0a6cff; --on-blue:#fff;
+  --btn:#0d1b2a; --on-btn:#fff;
+  --display:"Bricolage Grotesque","Avenir Next","Segoe UI",system-ui,sans-serif;
+  --body:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0c1118; --ink:#eaf0f6; --muted:#93a3b5; --line:#222d3a;
+    --surface:#151d27; --bubble-ai:#222c38; --blue:#2f86ff; --on-blue:#fff;
+    --btn:#eaf0f6; --on-btn:#0c1118;
+  }
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-.wrap{max-width:760px;margin:0 auto;padding:28px 20px 56px}
-h1{font-size:clamp(2rem,6vw,3rem);line-height:1.1;margin:.2em 0 .3em}
-h2{font-size:1.35rem;margin:2.2em 0 .6em}
-p{margin:.5em 0}.muted{color:var(--muted)}
-.badge{display:inline-block;font-size:.8rem;padding:.2em .7em;border:1px solid var(--line);border-radius:99px;color:var(--muted)}
-.cta{display:inline-block;background:var(--accent);color:var(--accent-ink);font-weight:700;text-decoration:none;padding:.85em 1.4em;border-radius:12px;margin:.8em .6em .4em 0}
-.number{font-size:1.6rem;font-weight:700;letter-spacing:.02em;margin:.4em 0}
-.steps{display:grid;gap:14px;padding:0;list-style:none;counter-reset:s}
-.steps li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px 16px 58px;position:relative;counter-increment:s}
-.steps li:before{content:counter(s);position:absolute;left:16px;top:14px;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;display:grid;place-items:center}
-.chat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}
-.b{max-width:82%;padding:.55em .9em;border-radius:18px;font-size:.97rem}
-.me{align-self:flex-end;background:var(--blue);color:#fff;border-bottom-right-radius:5px}
-.ai{align-self:flex-start;background:var(--line);color:var(--text);border-bottom-left-radius:5px}
-ul.tight{padding-left:1.2em}ul.tight li{margin:.3em 0}
-video{width:100%;border-radius:14px;border:1px solid var(--line);background:#000}
-footer{margin-top:3em;font-size:.9rem;color:var(--muted);border-top:1px solid var(--line);padding-top:1.2em}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 var(--body);-webkit-font-smoothing:antialiased}
 a{color:var(--blue)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:6px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+
+/* top bar */
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0}
+.brand{font:800 1.15rem var(--display);letter-spacing:-.01em}
+.top span{color:var(--muted);font-size:.92rem}
+
+/* hero */
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center;padding:36px 0 72px}
+h1{font:800 clamp(2.5rem,6.4vw,4.6rem)/1.02 var(--display);letter-spacing:-.035em;margin:0 0 .45em}
+.lead{font-size:1.15rem;color:var(--muted);max-width:30em;margin:0 0 1.6em}
+.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-flex;align-items:center;font:600 1rem var(--body);text-decoration:none;padding:.9em 1.4em;border-radius:10px;cursor:pointer;border:1.5px solid var(--btn)}
+.btn.primary{background:var(--btn);color:var(--on-btn)}
+.btn.ghost{background:transparent;color:var(--ink)}
+.btn:hover{transform:translateY(-1px)}
+.btn{transition:transform .15s}
+.numline{margin:1.1em 0 0;font-size:.95rem;color:var(--muted)}
+.numline strong{color:var(--ink);font-weight:600}
+.fallback{margin-top:2em;padding-top:1.2em;border-top:1px solid var(--line);max-width:30em}
+.fallback p{margin:0;font-size:1rem}
+.fallback b{font-weight:600}
+
+/* phone */
+.phone{background:var(--surface);border:1px solid var(--line);border-radius:36px;padding:14px;box-shadow:0 30px 60px -30px rgba(13,27,42,.35);max-width:400px;margin-left:auto;width:100%}
+.phone-head{text-align:center;padding:6px 0 12px;border-bottom:1px solid var(--line);font-weight:600;font-size:.95rem}
+.phone-head small{display:block;font-weight:400;color:var(--muted);font-size:.78rem}
+.chat{height:340px;overflow-y:auto;padding:14px 4px;display:flex;flex-direction:column;gap:7px;scroll-behavior:smooth}
+.b{max-width:84%;padding:.55em .9em;border-radius:19px;font-size:.95rem;line-height:1.45}
+.me{align-self:flex-end;background:var(--blue);color:var(--on-blue);border-bottom-right-radius:6px}
+.ai{align-self:flex-start;background:var(--bubble-ai);color:var(--ink);border-bottom-left-radius:6px}
+.typing{display:inline-flex;gap:4px;padding:.8em .9em}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--muted);opacity:.5;animation:blink 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes blink{50%{opacity:1}}
+.prompt{border-top:1px solid var(--line);padding-top:12px}
+.prompt p{margin:0 0 8px;font-size:.82rem;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+button.chip{font:500 .86rem var(--body);cursor:pointer;color:var(--blue);background:transparent;border:1.5px solid var(--blue);border-radius:99px;padding:.35em .85em}
+button.chip:hover{background:var(--blue);color:var(--on-blue)}
+button.chip[disabled]{opacity:.45;cursor:default;background:transparent;color:var(--blue)}
+.note{font-size:.8rem;color:var(--muted);margin:10px 2px 0}
+
+/* sections */
+section{padding:64px 0;border-top:1px solid var(--line)}
+h2{font:800 clamp(1.6rem,3.6vw,2.2rem)/1.1 var(--display);letter-spacing:-.025em;margin:0 0 1.1em}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{counter-increment:s}
+.steps li:before{content:counter(s);display:block;font:800 2.6rem/1 var(--display);color:var(--blue);margin-bottom:.35em}
+.steps h3{font:600 1.1rem var(--body);margin:0 0 .4em}
+.steps p{margin:0;color:var(--muted);font-size:.98rem}
+
+.facts{display:grid;grid-template-columns:200px 1fr;gap:0 40px;margin:0}
+.facts dt{font-weight:600;padding:18px 0;border-top:1px solid var(--line)}
+.facts dd{margin:0;padding:18px 0;border-top:1px solid var(--line);color:var(--muted);max-width:42em}
+.facts dt:first-of-type,.facts dt:first-of-type+dd{border-top:0;padding-top:0}
+
+video{width:100%;max-width:720px;border-radius:14px;border:1px solid var(--line);background:#000;display:block}
+
+footer{border-top:1px solid var(--line);padding:28px 0 56px;color:var(--muted);font-size:.92rem}
+
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr;gap:40px;padding-bottom:48px}
+  .phone{margin:0 auto}
+  .steps{grid-template-columns:1fr;gap:28px}
+  .facts{grid-template-columns:1fr}
+  .facts dt{padding-bottom:0;border-bottom:0}
+  .facts dd{border-top:0;padding-top:4px}
+  .facts dt:first-of-type+dd{padding-top:4px}
+  .top span{display:none}
+}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <span class="badge">Merry Shipmas 2026 · Linq challenge · early version</span>
-  <h1>Your AI workout coach, one text away.</h1>
-  <p class="muted">No app and no sign-up. Text it what you did at the gym, or send a squat or push-up video and get feedback on your form.</p>
+  <header class="top">
+    <div class="brand">Workout Agent</div>
+    <span>Merry Shipmas 2026 · Linq challenge · early version</span>
+  </header>
 
-  <div class="number" id="numberText">Text +1 (949) 418-3626</div>
-  <a class="cta" id="textBtn" href="sms:+19494183626?&body=Hey">Text it now (iMessage)</a>
-  <p class="muted">Works best from an iPhone with iMessage. On a computer, open Messages on your phone and send it to the number above.</p>
+  <main>
+    <div class="hero">
+      <div>
+        <h1>A workout coach that lives in your texts.</h1>
+        <p class="lead">Tell it what you did at the gym, or send a squat or push-up video and get feedback on your form. No app, no sign-up.</p>
 
-  <h2>How it works</h2>
-  <ol class="steps">
-    <li><strong>Say hi and tell it what you did.</strong><br><span class="muted">"Did 3x8 squats at 60kg, slept 6 hours." It records workouts, meals, sleep and recovery from normal sentences.</span></li>
-    <li><strong>Send a video of a set.</strong><br><span class="muted">Squats or push-ups, filmed from the side with your whole body in frame. It counts reps and checks things like depth and tempo.</span></li>
-    <li><strong>Get feedback that builds over time.</strong><br><span class="muted">It remembers your history, so advice gets more personal the more you use it.</span></li>
-  </ol>
+        <div class="actions">
+          <a class="btn primary" id="textBtn" href="sms:+19494183626?&body=Hey">Text it on iMessage</a>
+          <a class="btn ghost" href="#preview" id="previewBtn">No Apple device? Try it here</a>
+        </div>
+        <p class="numline" id="numberLine">The coach’s number is <strong id="numberText">+1 (949) 418-3626</strong></p>
 
-  <h2>What a chat looks like</h2>
-  <div class="chat" aria-label="Example conversation">
-    <div class="b me">did 3x8 squats at 60kg</div>
-    <div class="b ai">Logged: 3 sets of 8 squats at 60 kg. How hard did it feel, 1 to 10?</div>
-    <div class="b me">7. also slept 6 hours</div>
-    <div class="b ai">Noted both. Send a side-on video of your next set and I'll check your depth and tempo.</div>
-  </div>
-  <p class="muted" style="font-size:.85rem">Example conversation for illustration.</p>
+        <div class="fallback">
+          <p><b>Don’t have an iPhone, iPad or Mac?</b> The live coach runs on iMessage, so it needs an Apple device. You can still try the whole flow in the chat next to this text, right in your browser.</p>
+        </div>
+      </div>
 
-  <div id="demo" hidden>
-    <h2>Demo</h2>
-    <video id="demoVideo" controls playsinline preload="metadata"></video>
-  </div>
+      <div class="phone" id="preview" role="group" aria-label="Interactive chat preview">
+        <div class="phone-head">Workout Agent<small>Browser preview</small></div>
+        <div class="chat" id="previewChat" aria-live="polite">
+          <div class="b ai">Hi! Tell me what you did today, or send a squat or push-up video. What would you like to try?</div>
+        </div>
+        <div class="prompt">
+          <p>Tap a message to send it</p>
+          <div class="chips" id="chips"></div>
+        </div>
+        <p class="note">Preview replies are scripted so anyone can try the flow. The live coach on iMessage answers anything you type. The video example uses real numbers from a test clip.</p>
+      </div>
+    </div>
 
-  <h2>Good to know</h2>
-  <ul class="tight">
-    <li><strong>Filming tips:</strong> side view, head to feet in frame, phone at hip height about 2 to 3 metres away, kept still. Front-on videos can't be judged reliably, and it will ask you to re-film.</li>
-    <li><strong>Your videos:</strong> deleted after analysis. Only the numbers (reps, scores, issues) are kept so it can track your progress.</li>
-    <li><strong>Not medical advice.</strong> Form feedback comes from a single phone camera and is a guide, not a diagnosis. Stop if something hurts.</li>
-    <li><strong>It's an early hackathon build,</strong> so if something breaks, tell us. We read every note.</li>
-  </ul>
+    <section>
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li>
+          <h3>Say hi and tell it what you did</h3>
+          <p>“Did 3x8 squats at 60kg, slept 6 hours.” It records workouts, meals, sleep and recovery from normal sentences.</p>
+        </li>
+        <li>
+          <h3>Send a video of a set</h3>
+          <p>Squats or push-ups, filmed from the side with your whole body in frame. It counts reps and checks things like depth and tempo.</p>
+        </li>
+        <li>
+          <h3>Get feedback that builds over time</h3>
+          <p>It remembers your history, so advice gets more personal the more you use it.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="demo" hidden>
+      <h2>Demo</h2>
+      <video id="demoVideo" controls playsinline preload="metadata"></video>
+    </section>
+
+    <section>
+      <h2>Good to know</h2>
+      <dl class="facts">
+        <dt>Filming tips</dt>
+        <dd>Side view, head to feet in frame, phone at hip height about 2 to 3 metres away, kept still. Front-on videos can’t be judged reliably, so it will ask you to re-film.</dd>
+        <dt>Your videos</dt>
+        <dd>Deleted after analysis. Only the numbers (reps, scores, issues) are kept so it can track your progress.</dd>
+        <dt>Not medical advice</dt>
+        <dd>Form feedback comes from a single phone camera and is a guide, not a diagnosis. Stop if something hurts.</dd>
+        <dt>Early build</dt>
+        <dd>This is a hackathon project, so if something breaks, tell us. We read every note.</dd>
+      </dl>
+    </section>
+  </main>
 
   <footer>
     Built by Rohan Singhvi and Owen Chen for Merry Shipmas 2026. Feedback welcome: <a id="mailLink" href="mailto:rohan.singhvi14@gmail.com?subject=Workout%20Agent%20feedback">send us a note</a>.
@@ -81,8 +189,34 @@ a{color:var(--blue)}
     display: "+1 (949) 418-3626",
     demoVideoUrl: ""                     // e.g. "demo.mp4" (file next to this page); leave empty to hide the section
   };
+  const SCRIPT = [
+    ["did 3x8 squats at 60kg", "Logged: 3 sets of 8 squats at 60 kg. How hard did it feel, 1 to 10?"],
+    ["had chicken rice and a coke for lunch", "Logged lunch: roughly 750 kcal and 35 g protein. That’s an estimate, so I’d call it medium confidence. Want me to keep a daily total?"],
+    ["what did I do today?", "Today so far: squats, 3 sets of 8 at 60 kg, and lunch at about 750 kcal. Sleep isn’t logged yet. How many hours did you get last night?"],
+    ["give me a beginner plan", "A simple 3-day start. Mon: squats, push-ups, rows. Wed: lunges, overhead press, planks. Fri: deadlifts, bench or push-ups, pull-downs. Do 3 sets of 8 to 10 and stop with 1 to 3 reps left in the tank. Tell me your equipment and goal and I’ll tailor it."],
+    ["send a squat video", "Video analysis (real numbers from a test clip): 6 reps counted, filmed side-on, tracking quality good. Knee angle at the bottom was 66 to 85 degrees, each descent took about a second, and torso lean stayed between 31 and 46 degrees. If a video is filmed from the front or cut off, I’ll ask you to re-film instead of guessing."]
+  ];
+  const chat = document.getElementById("previewChat"), chips = document.getElementById("chips");
+  function toBottom(){ chat.scrollTop = chat.scrollHeight; }
+  function bubble(cls, text){
+    const d = document.createElement("div"); d.className = "b " + cls; d.textContent = text;
+    chat.appendChild(d); toBottom(); return d;
+  }
+  function typing(){
+    const d = document.createElement("div"); d.className = "b ai typing";
+    d.innerHTML = "<i></i><i></i><i></i>"; chat.appendChild(d); toBottom(); return d;
+  }
+  SCRIPT.forEach(function(pair){
+    const b = document.createElement("button"); b.className = "chip"; b.type = "button"; b.textContent = pair[0];
+    b.addEventListener("click", function(){
+      bubble("me", pair[0]);
+      const t = typing();
+      setTimeout(function(){ t.remove(); bubble("ai", pair[1]); }, 700);
+    });
+    chips.appendChild(b);
+  });
   document.getElementById("textBtn").href = "sms:" + CONFIG.number + "?&body=Hey";
-  document.getElementById("numberText").textContent = "Text " + CONFIG.display;
+  document.getElementById("numberText").textContent = CONFIG.display;
   if (CONFIG.demoVideoUrl) {
     document.getElementById("demoVideo").src = CONFIG.demoVideoUrl;
     document.getElementById("demo").hidden = false;
