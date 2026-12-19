@@ -178,11 +178,11 @@ def claim_feedback():
         row = conn.execute("""
             SELECT
                 v.*,
-                u.phone AS recipient
+                u.recipient
 
             FROM video_attachments AS v
 
-            JOIN users AS u
+            JOIN linq_recipients AS u
                 ON u.id = v.user_id
 
             JOIN messages AS original
@@ -198,7 +198,7 @@ def claim_feedback():
                 AND v.result_json IS NOT NULL
                 AND feedback.attachment_id IS NULL
                 AND original.processing_status = 'completed'
-                AND u.phone IS NOT NULL
+                AND u.recipient IS NOT NULL
 
                 AND NOT EXISTS (
                     SELECT 1
@@ -368,7 +368,7 @@ def prepare_personalised_feedback(task):
                     FROM video_feedback AS f
                     JOIN video_attachments AS v
                         ON v.id = f.attachment_id
-                    JOIN users AS u
+                    JOIN linq_recipients AS u
                         ON u.id = v.user_id
 
                     WHERE f.message_id = messages.id
@@ -378,7 +378,7 @@ def prepare_personalised_feedback(task):
                         AND v.status IN (
                             'completed', 'failed', 'expired'
                         )
-                        AND u.phone = ?
+                        AND u.recipient = ?
                 )
         """, (
             content,
@@ -407,13 +407,13 @@ def deliver_feedback(task):
 
         row = conn.execute("""
             SELECT
-                u.phone,
+                u.recipient,
                 v.status,
                 f.status AS feedback_status
 
             FROM video_attachments AS v
 
-            JOIN users AS u
+            JOIN linq_recipients AS u
                 ON u.id = v.user_id
 
             JOIN video_feedback AS f
@@ -434,7 +434,7 @@ def deliver_feedback(task):
 
     if (
         row is None
-        or row["phone"] != task["recipient"]
+        or row["recipient"] != task["recipient"]
         or row["status"] not in (
             "completed", "failed", "expired"
         )

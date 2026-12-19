@@ -207,14 +207,14 @@ def queue_contact(claim, evaluation, now=None):
 
         user = conn.execute(
             """
-            SELECT phone
-            FROM users
+            SELECT recipient
+            FROM linq_recipients
             WHERE id = ?
             """,
             (user_id,),
         ).fetchone()
 
-        if user is None or not user["phone"]:
+        if user is None or not user["recipient"]:
 
             conn.commit()
 
@@ -275,7 +275,7 @@ def queue_contact(claim, evaluation, now=None):
                 user_id,
                 decision.category,
                 claim["source_message_id"],
-                user["phone"],
+                user["recipient"],
                 format_utc(
                     now + timedelta(
                         minutes=MESSAGE_EXPIRY_MINUTES
@@ -352,7 +352,7 @@ def claim_next_contact(now=None):
                 d.source_message_id,
                 d.recipient,
                 d.expires_at,
-                u.phone AS current_phone
+                u.recipient AS current_recipient
 
             FROM proactive_deliveries AS d
 
@@ -360,7 +360,7 @@ def claim_next_contact(now=None):
                 ON m.id = d.message_id
                 AND m.user_id = d.user_id
 
-            JOIN users AS u
+            JOIN linq_recipients AS u
                 ON u.id = d.user_id
 
             WHERE m.processing_status = 'pending'
@@ -390,7 +390,7 @@ def claim_next_contact(now=None):
 
                 continue
 
-            if task["recipient"] != task["current_phone"]:
+            if task["recipient"] != task["current_recipient"]:
 
                 cancel_contact(
                     conn,
@@ -570,7 +570,7 @@ def verify_before_send(task, now=None):
             SELECT
                 m.processing_status,
                 d.expires_at,
-                u.phone
+                u.recipient
 
             FROM messages AS m
 
@@ -578,7 +578,7 @@ def verify_before_send(task, now=None):
                 ON d.message_id = m.id
                 AND d.user_id = m.user_id
 
-            JOIN users AS u
+            JOIN linq_recipients AS u
                 ON u.id = m.user_id
 
             WHERE m.id = ?
@@ -595,7 +595,7 @@ def verify_before_send(task, now=None):
         if (
             row is None
             or row["processing_status"] != "processing"
-            or row["phone"] != task["recipient"]
+            or row["recipient"] != task["recipient"]
             or row["expires_at"] <= format_utc(now)
         ):
 
@@ -752,14 +752,14 @@ def get_candidate_users(limit=20, now=None):
 
             FROM user_agent_preferences AS p
 
-            JOIN users AS u
+            JOIN linq_recipients AS u
                 ON u.id = p.user_id
 
             LEFT JOIN proactive_schedule AS s
                 ON s.user_id = p.user_id
 
             WHERE p.proactive_enabled = 1
-                AND u.phone IS NOT NULL
+                AND u.recipient IS NOT NULL
 
                 AND (
                     s.next_evaluation_at IS NULL

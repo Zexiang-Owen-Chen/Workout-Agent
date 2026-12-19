@@ -679,3 +679,24 @@ def test_concurrent_feedback_same_user_multiple_videos(db):
     ]
 
     assert len(claimed) == 1
+
+
+def test_email_video_feedback_returns_to_email_user(db, monkeypatch):
+    user = message_handler.get_or_create_user("video@example.com")
+    attachment_id = prepare_video(db, user_id=user["id"])
+    task = video_feedback.claim_feedback()
+    assert task["recipient"] == "video@example.com"
+    assert task["user_id"] == user["id"]
+    monkeypatch.setattr(
+        video_feedback, "generate_video_feedback", lambda task: "Your analysis is ready.",
+    )
+    task = video_feedback.prepare_personalised_feedback(task)
+    assert task is not None
+    calls = []
+    monkeypatch.setattr(
+        video_feedback, "send_message", lambda **kwargs: calls.append(kwargs),
+    )
+    video_feedback.deliver_feedback(task)
+    assert calls[0]["recipient"] == "video@example.com"
+    assert calls[0]["text"] == "Your analysis is ready."
+    assert read_feedback(db, attachment_id)["status"] == "sent"

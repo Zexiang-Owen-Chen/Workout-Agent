@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import re
 
 from datetime import datetime, timedelta, timezone
 
@@ -53,7 +54,87 @@ def utc_after(seconds: int) -> str:
 # User identity
 # ============================================================
 
-def get_or_create_user(phone: str) -> dict:
+def normalize_imessage_email(value: str) -> str:
+    """Canonicalise an ASCII iMessage address, without guessing aliases."""
+
+    if not isinstance(value, str):
+        raise services.InvalidDataError("Invalid iMessage email address")
+
+    value = value.strip()
+
+    if len(value) > 254 or not value.isascii() or value.count("@") != 1:
+        raise services.InvalidDataError("Invalid iMessage email address")
+
+    local, domain = value.split("@")
+    atom = r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+"
+    label = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+
+    if (
+        len(local) > 64
+        or not re.fullmatch(atom + r"(?:\." + atom + r")*", local)
+        or not re.fullmatch(label + r"(?:\." + label + r")+", domain)
+    ):
+        raise services.InvalidDataError("Invalid iMessage email address")
+
+    return value.lower()
+
+
+def get_or_create_email_user(sender: str) -> dict:
+    email = normalize_imessage_email(sender)
+    conn = database.get_connection()
+
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+
+        row = conn.execute(
+            """
+            SELECT u.*
+            FROM linq_email_identities AS e
+            JOIN users AS u ON u.id = e.user_id
+            WHERE e.email = ?
+            """,
+            (email,),
+        ).fetchone()
+
+        if row is None:
+            cursor = conn.execute(
+                "INSERT INTO users (name) VALUES (?)",
+                ("New User",),
+            )
+            user_id = cursor.lastrowid
+
+            conn.execute(
+                """
+                INSERT INTO linq_email_identities (user_id, email)
+                VALUES (?, ?)
+                """,
+                (user_id, email),
+            )
+
+            row = conn.execute(
+                "SELECT * FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+
+        conn.commit()
+        return dict(row)
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
+
+
+def get_or_create_user(sender: str) -> dict:
+    if not isinstance(sender, str) or not sender.strip():
+        raise services.InvalidDataError("Invalid sender")
+
+    if "@" in sender:
+        return get_or_create_email_user(sender)
+
+    phone = sender
 
     try:
 
@@ -357,11 +438,11 @@ def recover_stale_messages(
             """
             SELECT
                 m.*,
-                u.phone AS recipient
+                u.recipient
 
             FROM messages AS m
 
-            JOIN users AS u
+            JOIN linq_recipients AS u
                 ON u.id = m.user_id
 
             WHERE m.role = 'user'
@@ -477,11 +558,11 @@ def claim_next_message() -> dict | None:
             """
             SELECT
                 m.*,
-                u.phone AS recipient
+                u.recipient
 
             FROM messages AS m
 
-            JOIN users AS u
+            JOIN linq_recipients AS u
                 ON u.id = m.user_id
 
             WHERE m.role = 'user'

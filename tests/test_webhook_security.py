@@ -613,3 +613,73 @@ def test_failed_task_does_not_block_later_message(
 
     assert next_task is not None
     assert next_task["id"] == second["message_id"]
+
+def test_signed_imessage_email_webhook_and_reply(client, monkeypatch):
+    event = make_event(message_id="email-incoming-001", text="Hello coach")
+    event["data"]["sender_handle"].update({
+        "handle": "User+Gym@Example.com",
+        "service": "iMessage",
+    })
+
+    response = post_event(client, event)
+    assert response.status_code == 200
+    assert response.json()["status"] == "queued"
+
+    # Case variation and webhook replay must not create another user/message.
+    event["data"]["sender_handle"]["handle"] = "user+gym@example.com"
+    response = post_event(client, event)
+    assert response.status_code == 200
+    assert response.json()["status"] == "duplicate"
+
+    calls = []
+    monkeypatch.setattr(handler, "generate_reply", lambda history: "Hello!")
+    monkeypatch.setattr(handler, "send_message", lambda **kwargs: calls.append(kwargs))
+    task = handler.claim_next_message()
+    assert task["recipient"] == "user+gym@example.com"
+    assert handler.process_claimed_message(task)["status"] == "replied"
+    assert calls[0]["recipient"] == "user+gym@example.com"
+    assert calls[0]["text"] == "Hello!"
+
+    # A phone sender continues to have an independent account, even if the
+    # text contains the email address of the previous user.
+    phone_event = make_event(message_id="phone-incoming-002", text="user+gym@example.com")
+    assert post_event(client, phone_event).status_code == 200
+    rows = [row for row in read_messages() if row["role"] == "user"]
+    assert len(rows) == 2
+    assert rows[0]["user_id"] != rows[1]["user_id"]
+
+
+@pytest.mark.parametrize("email", [
+    "bad@@example.com",
+    "bad address@example.com",
+    "bad..address@example.com",
+    "bad@example",
+    "bad@-example.com",
+    "a" * 65 + "@example.com",
+])
+def test_malformed_imessage_email_rejected(client, email):
+    event = make_event()
+    event["data"]["sender_handle"].update({"handle": email, "service": "iMessage"})
+    assert post_event(client, event).status_code == 422
+    assert read_messages() == []
+    conn = database.get_connection()
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_email_without_imessage_service_rejected(client):
+    event = make_event()
+    event["data"]["sender_handle"].update({
+        "handle": "user@example.com", "service": "SMS",
+    })
+    assert post_event(client, event).status_code == 422
+    assert read_messages() == []
+
+
+def test_email_requires_valid_webhook_signature(client):
+    event = make_event()
+    event["data"]["sender_handle"]["handle"] = "user@example.com"
+    assert client.post(WEBHOOK_URL, json=event).status_code == 401
+    assert read_messages() == []

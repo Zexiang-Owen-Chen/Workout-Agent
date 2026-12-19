@@ -263,6 +263,18 @@ async def receive_linq_webhook(request: Request):
             detail="Invalid sender"
         )
 
+    # An email handle is an iMessage address, not an SMTP mailbox or SMS
+    # number. Older events may omit service metadata.
+    service = sender_handle.get("service")
+    if "@" in sender and service is not None and (
+        not isinstance(service, str)
+        or service.lower() != "imessage"
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid iMessage sender service"
+        )
+
     # --------------------------------------------------------
     # Extract text message content
     # --------------------------------------------------------

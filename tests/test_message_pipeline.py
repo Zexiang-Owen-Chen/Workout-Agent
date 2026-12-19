@@ -794,3 +794,38 @@ def test_worker_parallel_users(
         worker.stop()
 
     assert len(pipeline["send"]) == 2
+
+def test_email_users_have_separate_durable_history(pipeline):
+    first = enqueue(message_id="email-1", text="My squat", phone="First@example.com")
+    assert process_next()["status"] == "replied"
+
+    second = enqueue(message_id="email-2", text="My bench press", phone="SECOND@example.com")
+    assert process_next()["status"] == "replied"
+
+    third = enqueue(message_id="email-3", text="What did I do?", phone="first@example.com")
+    assert process_next()["status"] == "replied"
+
+    assert first["user_id"] == third["user_id"]
+    assert first["user_id"] != second["user_id"]
+    assert [call["recipient"] for call in pipeline["send"]] == [
+        "first@example.com", "second@example.com", "first@example.com",
+    ]
+    history = pipeline["ai"][-1]
+    assert any(row["content"] == "My squat" for row in history)
+    assert not any(row["content"] == "My bench press" for row in history)
+
+
+def test_concurrent_email_registration(pipeline):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def register(index):
+        email = "Case+Gym@Example.com" if index % 2 else "case+gym@example.com"
+        return handler.get_or_create_user(email)["id"]
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        ids = list(executor.map(register, range(20)))
+
+    assert len(set(ids)) == 1
+    with database.get_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM linq_email_identities").fetchone()[0] == 1

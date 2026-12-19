@@ -1185,3 +1185,22 @@ def test_global_switch_blocks_worker(
     worker = proactive_worker.ProactiveWorker()
 
     worker.run_once()
+
+def test_opted_in_email_user_can_receive_proactive_contact(env, monkeypatch):
+    import message_handler
+
+    user_id = message_handler.get_or_create_user("proactive@example.com")["id"]
+    add_user_message(user_id, NOW - timedelta(hours=2))
+    assert user_id not in delivery.get_candidate_users(now=NOW)
+    set_preferences(user_id)
+    assert user_id in delivery.get_candidate_users(now=NOW)
+    message_id = queue(user_id)
+    task = delivery.claim_next_contact(NOW)
+    assert task["id"] == message_id
+    assert task["recipient"] == "proactive@example.com"
+    assert delivery.verify_before_send(task, NOW)
+    calls = []
+    monkeypatch.setattr(delivery, "send_message", lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(delivery, "normalise_now", lambda now=None: NOW)
+    assert delivery.deliver_contact(task) == "accepted"
+    assert calls[0]["recipient"] == "proactive@example.com"

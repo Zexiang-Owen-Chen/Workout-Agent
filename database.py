@@ -9,7 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 DB_NAME = os.environ.get("WORKOUT_DB_PATH", "workout.db")
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _NOW_UTC = "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
 
@@ -688,6 +688,56 @@ CREATE INDEX IF NOT EXISTS idx_proactive_deliveries_user
 """
 
 
+# Email handles are authenticated by the signed Linq webhook, not by
+# user-editable profile fields. Keep them separate from legacy phone accounts.
+SCHEMA_V6 = """
+CREATE TABLE IF NOT EXISTS linq_email_identities (
+    user_id INTEGER PRIMARY KEY
+        REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL COLLATE NOCASE UNIQUE
+        CHECK (length(email) BETWEEN 3 AND 254)
+);
+
+CREATE VIEW IF NOT EXISTS linq_recipients AS
+SELECT u.id, COALESCE(e.email, u.phone) AS recipient
+FROM users AS u
+LEFT JOIN linq_email_identities AS e ON e.user_id = u.id;
+"""
+
+
+def _migrate_v6(conn):
+    _execute_statements(conn, SCHEMA_V6)
+
+    # Do not allow unverified linking of a phone to an email-only account,
+    # or attaching an email identity to a pre-existing phone account.
+    for event in ("INSERT", "UPDATE"):
+        conn.execute(f"""
+            CREATE TRIGGER IF NOT EXISTS linq_email_no_phone_{event.lower()}
+            BEFORE {event} ON linq_email_identities
+            FOR EACH ROW
+            WHEN EXISTS (
+                SELECT 1 FROM users
+                WHERE id = NEW.user_id AND phone IS NOT NULL
+            )
+            BEGIN
+                SELECT RAISE(ABORT, 'Contact linking requires verification');
+            END
+        """)
+
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS linq_phone_no_email_update
+        BEFORE UPDATE OF phone ON users
+        FOR EACH ROW
+        WHEN NEW.phone IS NOT NULL AND EXISTS (
+            SELECT 1 FROM linq_email_identities
+            WHERE user_id = NEW.id
+        )
+        BEGIN
+            SELECT RAISE(ABORT, 'Contact linking requires verification');
+        END
+    """)
+
+
 def init_db():
 
     from video_database import initialise_video_schema
@@ -745,6 +795,8 @@ def init_db():
             conn,
             SCHEMA_V4,
         )
+
+        _migrate_v6(conn)
 
         initialise_video_schema(conn)
 
